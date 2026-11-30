@@ -3,8 +3,8 @@ import type { Medicine } from '../data/catalog';
 import { Icon } from './icon';
 import { Badge, colors, Text, s } from './ui';
 
-export function MedicineRow({ medicine: m, onPress, last = false, price, stock, actionLabel = 'View medicine' }: {
-  medicine: Medicine; onPress: () => void; last?: boolean; price?: string; stock?: number; actionLabel?: string;
+export function MedicineRow({ medicine: m, onPress, last = false, price, stock, actionLabel = 'View medicine', availabilityLabel }: {
+  medicine: Medicine; onPress: () => void; last?: boolean; price?: string; stock?: number; actionLabel?: string; availabilityLabel?: string;
 }) {
   return <Pressable accessibilityRole="link" accessibilityLabel={`${actionLabel}: ${m.name}, ${m.strength}, ${m.form}`} onPress={onPress}
     style={({ pressed }) => [{ padding: 16, flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: pressed ? colors.neutral : colors.white }, !last && s.divider]}>
@@ -16,7 +16,8 @@ export function MedicineRow({ medicine: m, onPress, last = false, price, stock, 
         <Badge text={m.prescription ? 'Rx only' : 'OTC'} warning={m.prescription} neutral={!m.prescription} />
         {price && <Text style={{ fontSize: 14, lineHeight: 22, fontWeight: '600', fontVariant: ['tabular-nums'] }}>{price} / {m.unit}</Text>}
         {stock !== undefined && <Text style={s.caption}>{stock ? `${stock} available` : 'Out of stock'}</Text>}
+        {availabilityLabel && <Text style={s.caption}>{availabilityLabel}</Text>}
       </View>
-    </View><Icon name="arrow-right" size={18} color={colors.muted} />
+    </View>
   </Pressable>;
 }

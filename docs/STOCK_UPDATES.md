@@ -1,6 +1,6 @@
 # Pharmacy stock updates
 
-Open **Pharmacy portal → Inventory → Stock settings**. The branch owner can select Manual updates or CSV imports. All active members of an approved branch can use CSV importing once enabled, matching the existing permission to edit stock. Manual stock corrections remain available with either method. The POS system card displays “Setup required” and opens a Contact admin page. At the user's request, this page currently has a title/back control and a blank body; contact details will be supplied later. Clicking the card does not activate POS syncing. POS and automatic scheduled imports are not implemented.
+Open **Pharmacy portal → Inventory → Stock settings**. The branch owner can select Manual updates or CSV imports. All active members of an approved branch can use CSV importing once enabled, matching the existing permission to edit stock. Manual stock corrections remain available with either method. POS syncing and automatic scheduled imports are not implemented, so the POS setup entry is hidden until a supported connection and pharmacy contact workflow are available.
 
 ## CSV workflow
 

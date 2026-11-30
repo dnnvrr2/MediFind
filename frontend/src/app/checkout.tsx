@@ -66,7 +66,7 @@ export default function Checkout() {
           <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12 }}><Icon name="pharmacy" color={colors.muted} /><View style={{ flex: 1, gap: 4 }}><Text style={s.caption}>Your selected pharmacy</Text><Text style={s.heading}>{quote.pharmacy.name}</Text><Text style={s.muted}>{quote.pharmacy.address}</Text></View></View>
           <View style={{ gap: 12 }}><Text accessibilityRole="header" style={s.heading}>Order items</Text><View style={s.list}>{quote.lines.map((line, index) => <View key={line.medicine.id} style={[{ padding: 16, gap: 8 }, index < quote.lines.length - 1 && s.divider]}>
             <Text style={{ fontWeight: '600' }}>{line.medicine.name}</Text>{line.approval && <Badge text={`Pharmacist review · ${line.approval.prescriptionId} v${line.approval.revision}`} />}<Text style={s.muted}>{line.medicine.strength} · {line.medicine.form}</Text><View style={s.between}><Text style={s.muted}>{line.quantity} {line.medicine.unit}{line.quantity === 1 ? '' : 's'} × {money(line.unitPrice)}</Text><Text style={s.price}>{money(line.subtotal)}</Text></View>
-          </View>)}</View><TextLink title="Edit cart" icon="arrow-right" onPress={() => router.push('/cart')} /></View>
+          </View>)}</View><TextLink title="Edit cart" onPress={() => router.push('/cart')} /></View>
           {review ? <>
             <Card><Text style={s.heading}>Recipient</Text><Text style={s.text}>{draft.name.trim()}</Text><Text style={s.text}>{draft.phone.trim()}</Text></Card>
             <Card><Text style={s.heading}>{draft.method === 'delivery' ? 'Delivery address' : 'Pickup at pharmacy'}</Text><Text style={s.text}>{draft.method === 'delivery' && draft.address ? addressText(draft.address) : quote.pharmacy.address}</Text>{draft.method === 'pickup' && <Text style={s.muted}>Opening hours: {quote.pharmacy.hours}</Text>}</Card>
@@ -94,8 +94,8 @@ export default function Checkout() {
         </View>
         <View style={{ width: wide ? 320 : '100%', gap: 16 }}>
           <CheckoutSummary quote={quote} />
-          {review ? <><Card><Text style={s.heading}>Submit to pharmacy</Text><Text style={s.muted}>The pharmacy reserves stock after accepting your order.</Text><Button title="Submit order" icon="check" onPress={submit} />{!!submitError && <Text accessibilityRole="alert" style={{ color: colors.danger }}>{submitError}</Text>}</Card><Button title="Edit checkout details" secondary onPress={editDetails} /><TextLink title="Back to cart" onPress={() => router.push('/cart')} /></> : <>
-            <Button title="Review checkout" icon="arrow-right" onPress={showReview} />
+          {review ? <><Card><Text style={s.heading}>Submit to pharmacy</Text><Text style={s.muted}>The pharmacy reserves stock after accepting your order.</Text><Button title="Submit order" icon="check" onPress={submit} />{!!submitError && <Text accessibilityRole="alert" style={{ color: colors.danger }}>{submitError}</Text>}</Card><Button title="Edit checkout details" secondary onPress={editDetails} /><TextLink title="Cart" onPress={() => router.push('/cart')} /></> : <>
+            <Button title="Review checkout" onPress={showReview} />
             {!!Object.keys(errors).length && <Text accessibilityRole="alert" style={{ color: colors.danger, fontSize: 14, lineHeight: 22 }}>Check the highlighted fields before continuing.</Text>}
           </>}
         </View>

@@ -39,7 +39,7 @@ export function PrescriptionsProvider({ children }: PropsWithChildren) {
     return { ...record, id: row.external_id, file: { ...record.file, uri: row.file_url ? `remote:${row.file_url}` : record.file.uri, name: row.original_filename || record.file.name } };
   }
   function syncMessage() {
-    setSyncIssue(failures.current.size ? 'Some prescription changes are not saved yet. ' + [...failures.current.values()][0] + ' Your selected files and edits are kept here. Retry before refreshing or signing out.' : pending.current.size ? 'Saving prescription changes...' : '');
+    setSyncIssue(failures.current.size ? 'Some prescription changes are not saved yet. ' + [...failures.current.values()][0] + ' Your selected files and edits are kept here. Retry before signing out.' : pending.current.size ? 'Saving prescription changes...' : '');
   }
   function merge(remote: Prescription[]) {
     latest.current = mergePendingRecords(remote, pending.current);
@@ -77,10 +77,9 @@ export function PrescriptionsProvider({ children }: PropsWithChildren) {
   }
   const refresh = useCallback(async () => {
     if (!profile || !valid()) return;
-    const before = edits.current;
     try {
       const response = await api.listPrescriptions<RemotePrescription>();
-      if (!valid() || edits.current !== before) return;
+      if (!valid()) return;
       merge(rows(response).map(unpack)); syncMessage();
     } catch { if (valid()) setSyncIssue(failures.current.size ? 'Unsaved prescription changes are kept here. Retry when connected.' : 'Saved prescriptions could not be refreshed.'); }
     finally { if (valid()) setLoading(false); }
@@ -92,7 +91,14 @@ export function PrescriptionsProvider({ children }: PropsWithChildren) {
     return () => { alive.current = false; if (timer) clearInterval(timer); };
   }, [refresh]);
   async function retrySync() {
-    await Promise.all([...pending.current.values()].map(record => persist(record)));
+    while (pending.current.size) {
+      const attempted = [...pending.current.values()];
+      await Promise.all(attempted.map(record => persist(record)));
+      // Stop if these writes failed; the next user retry should try them again.
+      if (attempted.some(record => pending.current.get(record.id) === record && failures.current.has(record.id))) break;
+      // Stop if the account changed or no record advanced after the write attempt.
+      if (attempted.every(record => pending.current.get(record.id) === record)) break;
+    }
     await refresh();
   }
   function update(id: string, action: (record: Prescription) => PrescriptionResult) {

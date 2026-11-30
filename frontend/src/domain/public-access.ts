@@ -2,11 +2,11 @@
 export function safeReturnTo(value: unknown): string {
   if (typeof value !== 'string' || value.includes('\\') || /[\r\n]/.test(value)) return '/home';
   if (value === '/rider/apply') return value;
-  return /^\/(availability\/[^/?#]+|prescriptions(?:\/[^?#]*)?|home|cart|checkout|orders(?:\/[^?#]*)?|profile|admin|partner(?:\/(?:stock-settings|contact-admin))?|partnership|rider(?:\/(?:deliveries|history|profile|delivery\/[^/?#]+|issue\/[^/?#]+))?)(?:\?[^#]*)?$/.test(value) ? value : '/home';
+  return /^\/(availability\/[^/?#]+|prescriptions(?:\/[^?#]*)?|notifications|home|cart|checkout|orders(?:\/[^?#]*)?|profile|admin|partner(?:\/stock-settings)?|partnership|rider(?:\/(?:deliveries|history|profile|delivery\/[^/?#]+|issue\/[^/?#]+))?)(?:\?[^#]*)?$/.test(value) ? value : '/home';
 }
 
 export function needsCustomer(path: string): boolean {
-  return /^\/(home|cart|checkout|prescriptions|orders|profile\/edit|admin|partner|rider)(\/|$)/.test(path);
+  return /^\/(home|cart|checkout|prescriptions|orders|notifications|profile\/edit|admin|partner|rider)(\/|$)/.test(path);
 }
 
 export function accountHome(profile: { isStaff?: boolean; isRider?: boolean; pharmacyStatus?: string | null } | null): '/' | '/home' | '/admin' | '/partner' | '/rider' {

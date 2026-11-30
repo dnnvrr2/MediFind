@@ -4,13 +4,14 @@ import { View, Pressable, Image, Platform, useWindowDimensions, ActivityIndicato
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { useFonts } from 'expo-font';
+import * as SecureStore from 'expo-secure-store';
 import { CartProvider, useCart } from '../state/cart';
 import { CheckoutProvider } from '../state/checkout';
 import { PrescriptionsProvider } from '../state/prescriptions';
 import { ProfileProvider } from '../state/profile';
 import { OrdersProvider } from '../state/orders';
 import { colors, Text, s } from '../components/ui';
-import type { IconName } from '../components/icon';
+import { Icon, type IconName } from '../components/icon';
 import { FontsReady } from '../components/typography';
 import { useProfile } from '../state/profile';
 import { LocationProvider } from '../state/location';
@@ -22,6 +23,7 @@ import { useOrders } from '../state/orders';
 import { usePrescriptions } from '../state/prescriptions';
 import { isCurrentOrder } from '../domain/orders';
 import { readPortalRequests, savePortalRequests, type ReadPortalRequests } from '../state/portal-notifications';
+import { NotificationsProvider, useNotifications } from '../state/notifications';
 
 function Shell() {
   const wide = useWindowDimensions().width >= 760;
@@ -30,7 +32,9 @@ function Shell() {
   const { items } = useCart();
   const { orders: customerOrders } = useOrders();
   const { records: customerPrescriptions } = usePrescriptions();
+  const { unreadCount: unreadUpdates } = useNotifications();
   const { ready: profileReady, profile } = useProfile();
+  const [welcomeReady, setWelcomeReady] = useState(false);
   const [portalRequests, setPortalRequests] = useState<ReadPortalRequests>({});
   const accountKey = profile ? String(profile.id ?? profile.email) : '';
   const readKey = accountKey ? `medifind.portal-reads.v1.${encodeURIComponent(accountKey)}` : '';
@@ -46,6 +50,16 @@ function Shell() {
   const desktopHeader = Platform.OS === 'web' && wide;
   const portalLabel = adminMode ? 'Admin portal' : partnerMode ? 'Pharmacy portal' : riderMode ? 'Rider portal' : null;
   const restricted = !profile && pathname !== '/rider/login' && needsCustomer(pathname);
+  useEffect(() => {
+    if (!profileReady) return;
+    let active = true;
+    SecureStore.getItemAsync('medifind.welcome.seen.v1').then(value => {
+      if (!active) return;
+      setWelcomeReady(true);
+      if (value !== 'yes' && pathname !== '/welcome') router.replace('/welcome' as Parameters<typeof router.replace>[0]);
+    }).catch(() => { if (active) setWelcomeReady(true); });
+    return () => { active = false; };
+  }, [profileReady, pathname]);
   useEffect(() => { setSeenState({ account: accountKey, requests: readKey ? readPortalRequests(readKey) : {} }); }, [accountKey, readKey]);
   useEffect(() => {
     let live = true;
@@ -99,6 +113,7 @@ function Shell() {
     { key: 'dashboard', label: 'Dashboard', icon: 'home' },
     { key: 'pharmacies', label: 'Pharmacies', icon: 'pharmacy' },
     { key: 'catalog', label: 'Catalog', icon: 'medicine' },
+    { key: 'pharmacists', label: 'Pharmacists', icon: 'profile' },
     { key: 'riders', label: 'Riders', icon: 'profile' },
     { key: 'profile', label: profileLabel, icon: 'profile' },
   ];
@@ -127,16 +142,16 @@ function Shell() {
   const activeRequestTab = adminMode ? selectedAdminTab : partnerMode ? (partnerDestinations.some(item => item.key === adminTab) ? adminTab : 'dashboard') : riderMode ? (pathname.startsWith('/rider/deliveries') || pathname.startsWith('/rider/delivery/') ? '/rider/deliveries' : '') : pathname.startsWith('/orders') ? '/orders' : pathname.startsWith('/prescriptions') ? '/prescriptions' : '';
   useEffect(() => { if (activeRequestTab) markRequestsSeen(activeRequestTab); }, [activeRequestTab, portalRequests, customerOrders, customerPrescriptions, seenRequests, readKey]);
   const nav = <PortalNavigation items={adminMode ? adminDestinations.map(item => ({
-    ...item, active: selectedAdminTab === item.key,
+    ...item, imageUrl: item.key === 'profile' ? profile?.photoUrl : undefined, active: selectedAdminTab === item.key,
     badge: unreadCount(item.key),
     onPress: () => { markRequestsSeen(item.key); router.navigate({ pathname: '/admin', params: { tab: item.key } }); },
-  })) : partnerMode ? partnerDestinations.map(item => ({ ...item, label: item.key === 'profile' ? profileLabel : item.label, active: (partnerDestinations.some(item => item.key === adminTab) ? adminTab : 'dashboard') === item.key, badge: unreadCount(item.key), onPress: () => { markRequestsSeen(item.key); router.navigate({ pathname: '/partner', params: { tab: item.key } }); } })) : destinations.map(n => {
+  })) : partnerMode ? partnerDestinations.map(item => ({ ...item, imageUrl: item.key === 'profile' ? profile?.photoUrl : undefined, label: item.key === 'profile' ? profileLabel : item.label, active: (partnerDestinations.some(item => item.key === adminTab) ? adminTab : 'dashboard') === item.key, badge: unreadCount(item.key), onPress: () => { markRequestsSeen(item.key); router.navigate({ pathname: '/partner', params: { tab: item.key } }); } })) : destinations.map(n => {
     const active = !riderMode && guestMode ? (n.path === '/' ? pathname === '/' : n.path === '/search' ? ['/search', '/medicine', '/availability'].some(p => pathname.startsWith(p)) : n.path === '/pharmacies' ? pharmacyPath : pathname.startsWith('/profile') || pathname.startsWith('/account')) : riderMode ? (n.path === '/rider' ? pathname === '/rider' : pathname.startsWith(n.path)) : (n.path === '/home' ? pathname === '/home' || pathname.startsWith('/search') || pathname.startsWith('/medicine') || pathname.startsWith('/availability') : n.path === '/pharmacies' ? pharmacyPath : n.path === '/prescriptions' ? pathname.startsWith('/prescriptions') : n.path === '/cart' ? pathname.startsWith('/cart') || pathname.startsWith('/checkout') : n.path === '/orders' ? pathname.startsWith('/orders') : pathname.startsWith('/profile') || pathname.startsWith('/account'));
     const key = n.path;
     const badge = unreadCount(key);
-    return { key: n.path, label: n.label, icon: n.icon, active, badge, onPress: () => { markRequestsSeen(key); router.navigate(n.path); } };
+    return { key: n.path, label: n.label, icon: n.icon, active, badge, imageUrl: profile && (n.path === '/profile' || n.path === '/rider/profile') ? profile.photoUrl : undefined, onPress: () => { markRequestsSeen(key); router.navigate(n.path); } };
   })} />;
-  if (!profileReady) return <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', gap: 12, backgroundColor: colors.bg }}><ActivityIndicator accessibilityLabel="Restoring your account" color={colors.teal} /><NativeText style={{ color: colors.muted }}>Loading your account…</NativeText></View>;
+  if (!profileReady || !welcomeReady) return <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', gap: 12, backgroundColor: colors.bg }}><ActivityIndicator accessibilityLabel="Restoring your account" color={colors.teal} /><NativeText style={{ color: colors.muted }}>Loading your account…</NativeText></View>;
   return <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }} edges={['top', 'bottom']}>
     <StatusBar style="dark" />
     <View style={{ backgroundColor: colors.white, borderBottomWidth: 1, borderColor: colors.line }}>
@@ -145,7 +160,7 @@ function Shell() {
           <Image source={require('../../assets/brand/mark.png')} style={{ width: 28, height: 28 }} />
           <Text style={{ fontSize: 21, lineHeight: 28, fontWeight: '700', letterSpacing: -0.6, color: colors.dark }}>MediFind</Text>
           {desktopHeader && portalLabel && <View style={{ backgroundColor: colors.pale, borderRadius: 6, paddingHorizontal: 9, paddingVertical: 5 }}><Text style={[s.caption, { color: colors.teal }]}>{portalLabel}</Text></View>}
-        </Pressable>{wide ? nav : (partnerMode || adminMode || riderMode) && <Text style={s.caption}>{partnerMode ? 'Pharmacy portal' : adminMode ? 'Staff portal' : riderMode ? 'Rider portal' : null}</Text>}
+      </Pressable>{wide ? nav : (partnerMode || adminMode || riderMode) && <Text style={s.caption}>{partnerMode ? 'Pharmacy portal' : adminMode ? 'Staff portal' : riderMode ? 'Rider portal' : null}</Text>}{profile && <Pressable accessibilityRole="link" accessibilityLabel={unreadUpdates ? `Open updates, ${unreadUpdates} unread` : 'Open updates'} accessibilityHint="Opens your updates" onPress={() => router.navigate('/notifications' as Parameters<typeof router.navigate>[0])} style={({ pressed }) => [{ minHeight: 44, minWidth: 48, alignItems: 'center', justifyContent: 'center' }, pressed && { opacity: 0.72, transform: [{ scale: 0.97 }] }]}><Icon name="bell" size={22} color={colors.teal} />{unreadUpdates > 0 && <View style={{ position: 'absolute', top: 1, right: -1, minWidth: 18, height: 18, paddingHorizontal: 4, borderRadius: 9, backgroundColor: colors.danger, alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: colors.white, fontSize: 10, lineHeight: 12, fontWeight: '700', fontVariant: ['tabular-nums'] }}>{unreadUpdates > 99 ? '99+' : unreadUpdates}</Text></View>}</Pressable>}
       </View>
     </View>
     <View style={{ flex: 1, display: restricted ? 'none' : 'flex' }}><Slot /></View>
@@ -156,7 +171,7 @@ function Shell() {
 
 function AccountScope() {
   const { profile } = useProfile();
-  return <CartProvider key={profile ? `${profile.id ?? profile.email}:${sessionGeneration()}` : 'guest'} accountId={profile ? String(profile.id ?? profile.email) : undefined}><CheckoutProvider><PrescriptionsProvider><OrdersProvider><Shell /></OrdersProvider></PrescriptionsProvider></CheckoutProvider></CartProvider>;
+  return <CartProvider key={profile ? `${profile.id ?? profile.email}:${sessionGeneration()}` : 'guest'} accountId={profile ? String(profile.id ?? profile.email) : undefined}><CheckoutProvider><PrescriptionsProvider><OrdersProvider><NotificationsProvider><Shell /></NotificationsProvider></OrdersProvider></PrescriptionsProvider></CheckoutProvider></CartProvider>;
 }
 
 export default function RootLayout() {

@@ -217,7 +217,14 @@ class PrescriptionListView(PharmacyView):
     def get(self, request):
         member = member_for(request.user)
         rows = PrescriptionReview.objects.filter(pharmacy=member.pharmacy).exclude(status="draft").select_related("prescription", "prescription__owner", "reviewer")
-        return Response([{"id": row.pk, "reference": row.prescription.external_id, "customer": row.prescription.owner.full_name, "status": row.status, "requested": row.prescription.data.get("requested", []) if member.verified_pharmacist else [], "approved": row.approved if member.verified_pharmacist else [], "note": row.note, "version": row.version, "revision": row.revision, "file_name": row.prescription.original_filename, "reviewer": row.reviewer.full_name if row.reviewer else "", "reviewed_at": row.reviewed_at} for row in rows])
+        medicine_names = {public_id(medicine): medicine for medicine in MedicineRequest.objects.filter(status="Approved")} if member.verified_pharmacist else {}
+        result = []
+        for row in rows:
+            requested = row.prescription.data.get("requested", []) if member.verified_pharmacist else []
+            if member.verified_pharmacist:
+                requested = [{**line, "name": medicine_names[mid].name, "strength": medicine_names[mid].strength, "form": medicine_names[mid].form, "unit": medicine_names[mid].unit} if isinstance(line, dict) and (mid := line.get("medicineId")) in medicine_names else line for line in requested]
+            result.append({"id": row.pk, "reference": row.prescription.external_id, "customer": row.prescription.owner.full_name, "status": row.status, "requested": requested, "approved": row.approved if member.verified_pharmacist else [], "note": row.note, "version": row.version, "revision": row.revision, "file_name": row.prescription.original_filename, "reviewer": row.reviewer.full_name if row.reviewer else "", "reviewed_at": row.reviewed_at})
+        return Response(result)
 
 
 class PrescriptionDecisionView(PharmacyView):
@@ -259,6 +266,8 @@ class PrescriptionDecisionView(PharmacyView):
         record.data = {**record.data, "status": outcome, "approved": lines, "note": row.note, "managed": True, "updatedAt": int(timezone.now().timestamp() * 1000)}
         record.save(update_fields=["data", "updated_at"])
         audit(member.pharmacy, request.user, "Prescription " + outcome, record.external_id, row.note, {"revision": row.revision, "approved": lines, "file": record.file.name})
+        from customer_data.notifications import record_status_notification
+        record_status_notification(record.owner, "prescription", record.external_id, outcome, f"{row.revision}:{record.data['updatedAt']}")
         return Response({"status": row.status})
 
 
@@ -352,18 +361,42 @@ class PublicCatalogView(APIView):
     throttle_classes = (CatalogThrottle,)
     permission_classes = (AllowAny,)
     authentication_classes = ()
+
     def get(self, request):
-        rows = Inventory.objects.filter(medicine__status="Approved", medicine__pharmacy__status="Approved").select_related("medicine", "medicine__pharmacy")
-        medicines, offers = {}, []
-        pharmacies = {str(p.pk): pharmacy_data(p) for p in PharmacyApplication.objects.filter(status="Approved")}
-        for row in rows:
-            m, p = row.medicine, row.medicine.pharmacy
-            if not m.strength or not m.form or not m.generic:
+        return Response(catalog_data())
+
+
+def catalog_data(user=None):
+    approved_rx_offers = set()
+    if user and user.is_authenticated:
+        for review in PrescriptionReview.objects.filter(prescription__owner=user, status__in=("approved", "partially_approved")).select_related("prescription"):
+            record = review.prescription.data
+            if record.get("revision") != review.revision or record.get("status") not in ("approved", "partially_approved"):
                 continue
-            mid = public_id(m)
-            medicines[mid], pharmacies[str(p.pk)] = medicine_data(m), pharmacy_data(p)
-            offers.append({"medicineId": mid, "pharmacyId": str(p.pk), "price": float(row.price), "stock": row.stock - row.reserved if row.available else 0})
-        return Response({"medicines": list(medicines.values()), "pharmacies": list(pharmacies.values()), "offers": offers})
+            approved_rx_offers.update((line.get("medicineId"), str(review.pharmacy_id)) for line in review.approved if isinstance(line, dict) and isinstance(line.get("medicineId"), str))
+
+    rows = Inventory.objects.filter(medicine__status="Approved", medicine__pharmacy__status="Approved").select_related("medicine", "medicine__pharmacy")
+    medicines, offers = {}, []
+    pharmacies = {str(p.pk): pharmacy_data(p) for p in PharmacyApplication.objects.filter(status="Approved")}
+    for row in rows:
+        m, p = row.medicine, row.medicine.pharmacy
+        if not m.strength or not m.form or not m.generic:
+            continue
+        mid = public_id(m)
+        medicines[mid], pharmacies[str(p.pk)] = medicine_data(m), pharmacy_data(p)
+        if m.prescription and (mid, str(p.pk)) not in approved_rx_offers:
+            continue
+        offers.append({"medicineId": mid, "pharmacyId": str(p.pk), "price": float(row.price), "stock": row.stock - row.reserved if row.available else 0})
+    return {"medicines": list(medicines.values()), "pharmacies": list(pharmacies.values()), "offers": offers}
+
+
+class CustomerCatalogView(APIView):
+    permission_classes = (IsAuthenticated,)
+
+    def get(self, request):
+        response = Response(catalog_data(request.user))
+        response["Cache-Control"] = "private, no-store"
+        return response
 
 
 class TeamView(PharmacyView):

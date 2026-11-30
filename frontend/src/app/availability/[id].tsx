@@ -9,14 +9,17 @@ import { useLocation } from '../../state/location';
 import { matchesArea } from '../../domain/locations';
 import { LocationPicker } from '../../components/location-picker';
 import { useProfile } from '../../state/profile';
+import { usePrescriptions } from '../../state/prescriptions';
 import { Icon } from '../../components/icon';
 
 export default function Availability() {
   const { status: catalogStatus } = useCatalog();
   const { id, pharmacy, qty } = useLocalSearchParams<{ id: string; pharmacy?: string; qty?: string }>();
   const { profile } = useProfile();
+  const { records } = usePrescriptions();
   const { area } = useLocation();
   const m = medicines.find(x => x.id === id);
+  const approvedRecord = records.find(record => (record.status === 'approved' || record.status === 'partially_approved') && record.approved.some(line => line.medicineId === id));
   const [selected, setSelected] = useState('');
   const [quantity, setQuantity] = useState(1);
   const [replace, setReplace] = useState(false);
@@ -25,6 +28,11 @@ export default function Availability() {
   const { items, setItems } = useCart();
   const listings = offers.filter(o => o.medicineId === id && pharmacies.some(p => p.id === o.pharmacyId && matchesArea(p.address, area)));
   const offer = listings.find(o => o.pharmacyId === selected);
+  function uploadPrescription() {
+    const destination = '/prescriptions/upload';
+    if (!profile) { router.push({ pathname: '/account/sign-in', params: { returnTo: destination } }); return; }
+    router.push('/prescriptions/upload');
+  }
   const existing = items.find(i => i.medicineId === id && i.pharmacyId === selected)?.quantity ?? 0;
   const available = offer ? offer.stock - existing : 0;
   function add(confirm = false) {
@@ -46,7 +54,7 @@ export default function Availability() {
         <Pressable accessibilityRole="radio" aria-checked={chosen} aria-disabled={!o.stock || p.acceptsOrders === false} accessibilityState={{ checked: chosen, disabled: !o.stock || p.acceptsOrders === false }} accessibilityLabel={`${p.name}, ${money(o.price)} per ${m.unit}, ${o.stock} available${p.acceptsOrders === false ? ', not accepting orders' : ''}`} disabled={!o.stock || p.acceptsOrders === false} onPress={() => { setSelected(p.id); setQuantity(1); setMessage(''); }} style={{ gap: 12, minHeight: 88 }}>
           <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}><View style={{ width: 22, height: 22, borderRadius: 11, borderWidth: chosen ? 0 : 1.5, borderColor: '#83958D', backgroundColor: chosen ? colors.teal : 'transparent', alignItems: 'center', justifyContent: 'center', marginTop: 2 }}>{chosen && <Icon name="check" color={colors.white} size={16} />}</View><View style={{ flex: 1, gap: 5 }}><Text style={s.heading}>{p.name}</Text><Text style={s.muted}>{p.address}</Text></View></View>
           <View style={s.between}><Badge text={o.stock === 0 ? 'Out of stock' : o.stock <= 6 ? `Low stock · ${o.stock} ${m.unit}s` : `${o.stock} ${m.unit}s available`} warning={o.stock > 0 && o.stock <= 6} neutral={o.stock === 0} /><View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 4 }}><Text style={s.price}>{money(o.price)}</Text><Text style={s.muted}>/ {m.unit}</Text></View></View>
-        </Pressable><TextLink title="View pharmacy details" icon="arrow-right" onPress={() => router.push({ pathname: '/pharmacy/[id]', params: { id: p.id } })} />
+        </Pressable><TextLink title="View pharmacy details" onPress={() => router.push({ pathname: '/pharmacy/[id]', params: { id: p.id } })} />
         {chosen && !m.prescription && <View style={{ gap: 16, paddingTop: 16, borderTopWidth: 1, borderColor: colors.line }}>
           {existing > 0 && <Text style={s.muted}>{existing} already in your cart</Text>}
           <View style={s.between}><Text style={s.text}>Quantity ({m.unit}s)</Text><Quantity value={quantity} max={available} onChange={setQuantity} /></View>
@@ -58,8 +66,8 @@ export default function Availability() {
         </View>}
       </View>;
     })}</View>
-    {!listings.length && <View style={{ gap: 10 }}><Text style={s.heading}>No pharmacy listings in this area</Text><Text style={s.muted}>Change your location or try another medicine.</Text></View>}
-    {m.prescription && <Card><Text style={s.heading}>Review before ordering</Text><Text style={s.muted}>Submit a prescription for pharmacist review before ordering.</Text><Button title={profile ? "Upload prescription" : "Sign in to upload a prescription"} icon="upload" onPress={() => router.push('/prescriptions/upload')} /></Card>}
+    {!listings.length && <View style={{ gap: 10 }}><Text style={s.heading}>{m.prescription ? approvedRecord ? 'No approved listing in this area' : 'Availability is hidden until review' : 'No pharmacy listings in this area'}</Text><Text style={s.muted}>{m.prescription ? approvedRecord ? 'Your pharmacist approval is saved. Try another location or contact the pharmacy.' : 'Submit your prescription to a pharmacy. Stock and prices will appear after pharmacist approval.' : 'Change your location or try another medicine.'}</Text></View>}
+    {m.prescription && (approvedRecord ? <Card><Text style={s.heading}>Prescription approved</Text><Text style={s.muted}>Choose from the medicines and quantities approved by your pharmacist.</Text><Button title="View approved items" icon="prescription" onPress={() => router.push({ pathname: '/prescriptions/[id]', params: { id: approvedRecord.id } })} /></Card> : listings.length ? <Card><Text style={s.heading}>Prescription approval found</Text><Text style={s.muted}>Your approved medicine is available. Refresh your prescription history to view its approved quantities.</Text><Button title="Open prescription history" icon="prescription" onPress={() => router.push('/prescriptions')} /></Card> : <Card><Text style={s.heading}>Check prescription availability</Text><Text style={s.muted}>Send your prescription file to a pharmacist for review. Branch stock and prices stay hidden until approval.</Text><Button title={profile ? "Upload prescription" : "Sign in to upload a prescription"} icon="upload" onPress={uploadPrescription} /></Card>)}
     <Modal visible={replace} transparent animationType="fade" onRequestClose={() => setReplace(false)}>
       <View style={{ flex: 1, backgroundColor: '#162A2480', justifyContent: 'center', padding: 24 }}><ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', width: '100%', maxWidth: 440, alignSelf: 'center' }}><Card>
         <Text accessibilityRole="header" style={s.heading}>Switch pharmacy?</Text><Text style={s.text}>Your cart contains items from {pharmacies.find(p => p.id === items[0]?.pharmacyId)?.name}. Adding this item from {pharmacies.find(p => p.id === selected)?.name} will replace those items. One pharmacy per cart.</Text>

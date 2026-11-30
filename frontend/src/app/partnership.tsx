@@ -9,6 +9,26 @@ import { Icon } from '../components/icon';
 import { ProfileLinks } from '../components/profile-links';
 import { accountHome } from '../domain/public-access';
 
+function isInvitationRecord(invitation: PharmacyInvitation): boolean {
+  if (!invitation || typeof invitation !== 'object') return false;
+  return true;
+}
+
+function hasCompleteInvitationDetails(invitation: PharmacyInvitation): boolean {
+  if (!invitation || typeof invitation !== 'object') return false;
+  const row = invitation as unknown as Record<string, unknown>;
+  return typeof row.id === 'string' && !!row.id.trim()
+    && typeof row.pharmacy === 'string' && !!row.pharmacy.trim()
+    && (row.role === 'staff' || row.role === 'pharmacist')
+    && typeof row.expires_at === 'string' && Number.isFinite(Date.parse(row.expires_at))
+    && row.status === 'pending';
+}
+
+function invitationId(invitation: PharmacyInvitation): string {
+  const row = invitation as unknown as Record<string, unknown>;
+  return typeof row.id === 'string' && row.id.trim() ? row.id.trim() : 'by-code';
+}
+
 export default function Partnership() {
   const { profile, refreshProfile } = useProfile();
   const [invitations, setInvitations] = useState<PharmacyInvitation[]>([]);
@@ -16,7 +36,7 @@ export default function Partnership() {
   const [issue, setIssue] = useState('');
   const [busy, setBusy] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  useEffect(() => { let active = true; setInvitations([]); setIssue(''); if (profile) api.pharmacyInvitations().then(rows => { if (active) setInvitations(rows); }).catch(error => { if (active) setIssue(error.message); }); return () => { active = false; }; }, [profile?.email, attempt]);
+  useEffect(() => { let active = true; setInvitations([]); setIssue(''); if (profile) api.pharmacyInvitations().then(rows => { if (active) { const records = Array.isArray(rows) ? rows.filter(isInvitationRecord) : []; setInvitations(records); if (!Array.isArray(rows) || records.length !== rows.length || records.some(row => !hasCompleteInvitationDetails(row))) setIssue('Invitation details are incomplete. If the code is rejected, ask the owner to renew it.'); } }).catch(error => { if (active) setIssue(error.message); }); return () => { active = false; }; }, [profile?.email, attempt]);
   const approved = profile?.pharmacyStatus === 'Approved';
   return <Page><Back title="Partner with MediFind" onBack={() => router.replace(accountHome(profile))} />
     <Card><Icon name="pharmacy" size={36} /><Text style={s.heading}>Bring your pharmacy to MediFind</Text><Text style={s.text}>Let customers find your branch, compare medicine availability, and send orders and prescriptions for your team to review.</Text>
@@ -28,7 +48,7 @@ export default function Partnership() {
     <Card><Text style={s.heading}>Joining an existing pharmacy?</Text><Text style={s.muted}>Ask the branch owner to invite your account email. Sign in and enter the invitation code the owner shares directly with you. Pharmacists need admin verification before prescription review is enabled.</Text>
       {!profile && <Button title="Sign in" secondary onPress={() => router.push({ pathname: '/account/sign-in', params: { returnTo: '/partnership' } })} />}
       {!!issue && <><Text accessibilityRole="alert" style={{ color: colors.danger }}>{issue}</Text><Button title="Retry invitations" secondary onPress={() => setAttempt(value => value + 1)} /></>}
-      {invitations.map(invitation => <View key={invitation.id} style={{ gap: 10, borderTopWidth: 1, borderColor: colors.line, paddingTop: 12 }}><Text style={s.heading}>{invitation.pharmacy}</Text><Text style={s.muted}>Invited as {invitation.role}. Expires {new Date(invitation.expires_at).toLocaleDateString()}.</Text><CheckoutField label="Invitation code" value={codes[invitation.id] || ''} onChangeText={value => setCodes(previous => ({ ...previous, [invitation.id]: value }))} autoCapitalize="none" autoCorrect={false} editable={!busy} maxLength={100} />{invitation.requires_renewal && <Text style={s.muted}>Ask the branch owner to renew this invitation and share the new code.</Text>}<Button title="Accept invitation" disabled={busy || !!profile?.pharmacyStatus || !codes[invitation.id]?.trim() || invitation.requires_renewal} onPress={async () => { setBusy(true); setIssue(''); try { await api.pharmacyAcceptInvitation(invitation.id, codes[invitation.id].trim()); await refreshProfile(); router.replace('/partner'); } catch (error) { setIssue(error instanceof Error ? error.message : 'Could not accept invitation.'); } finally { setBusy(false); } }} /></View>)}
+      {invitations.map((invitation, index) => { const id = invitationId(invitation); const codeKey = `${id}:${invitation.email || index}`; const detailsValid = hasCompleteInvitationDetails(invitation); const code = codes[codeKey] || ''; return <View key={codeKey} style={{ gap: 10, borderTopWidth: 1, borderColor: colors.line, paddingTop: 12 }}>{detailsValid ? <><Text style={s.heading}>{invitation.pharmacy}</Text><Text style={s.muted}>Invited as {invitation.role}. Expires {new Date(invitation.expires_at).toLocaleDateString()}.</Text></> : <Text style={s.muted}>Invitation details are incomplete. Confirm the invitation with the branch owner before accepting.</Text>}<CheckoutField label="Invitation code" value={code} onChangeText={value => setCodes(previous => ({ ...previous, [codeKey]: value }))} autoCapitalize="none" autoCorrect={false} editable={!busy} maxLength={100} />{invitation.requires_renewal && <Text style={s.muted}>Ask the branch owner to renew this invitation and share the new code.</Text>}<Button title="Accept invitation" disabled={busy || !!profile?.pharmacyStatus || !code.trim() || invitation.requires_renewal} onPress={async () => { setBusy(true); setIssue(''); try { await api.pharmacyAcceptInvitation(id, code.trim()); await refreshProfile(); router.replace('/partner'); } catch (error) { setIssue(error instanceof Error ? error.message : 'Could not accept invitation.'); } finally { setBusy(false); } }} /></View>; })}
     </Card><ProfileLinks />
   </Page>;
 }

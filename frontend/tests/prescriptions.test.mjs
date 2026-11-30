@@ -20,6 +20,7 @@ test('local files enforce supported formats, known nonzero size, and 10 MB limit
 test('prescriptions can be sent for review only to an open pharmacy', () => {
   const result = submitPrescription({ ...rx(), requested: [] }, 2);
   assert.equal(result.ok, true);
+  assert.deepEqual(result.record.requested, []);
   assert.deepEqual(result.record.approved, []);
   for (const changed of [{ file: { ...file(), size: 0 } }, { requested: [{ medicineId: 'cetirizine', quantity: 1.5 }] }, { requested: [rx().requested[0], rx().requested[0]] }, { pharmacyId: 'unknown' }, { pharmacyId: 'mercury' }]) {
     assert.equal(submitPrescription({ ...rx(), ...changed }, 2).ok, false);

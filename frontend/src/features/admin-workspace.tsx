@@ -9,12 +9,12 @@ import { AreaMap } from '../components/area-map';
 import { AdminRiders } from '../components/admin-riders';
 import { useProfile } from '../state/profile';
 import { reviewRecord, reviewCounts, type MedicineReviewStatus } from '../domain/admin';
-import { api, ApiError, type AdminPharmacy, type AdminMedicine, type AdminEvent, type AdminDocument } from '../api/client';
+import { api, ApiError, type AdminPharmacy, type AdminMedicine, type AdminPharmacist, type AdminEvent, type AdminDocument } from '../api/client';
 
 type Status = AdminPharmacy['status'];
 type Pharmacy = AdminPharmacy & { date: string };
 type Medicine = AdminMedicine & { date: string };
-type Tab = 'dashboard' | 'pharmacies' | 'catalog' | 'riders' | 'profile';
+type Tab = 'dashboard' | 'pharmacies' | 'catalog' | 'pharmacists' | 'riders' | 'profile';
 const displayDate = (value: string) => new Date(value).toLocaleDateString('en-PH', { day: 'numeric', month: 'short', year: 'numeric' });
 const pharmacyRow = (row: AdminPharmacy): Pharmacy => ({ ...row, date: displayDate(row.created_at) });
 const medicineRow = (row: AdminMedicine): Medicine => ({ ...row, date: displayDate(row.created_at) });
@@ -43,7 +43,9 @@ export function AdminWorkspace() {
   const { profile, signOut } = useProfile();
   const [notice, setNotice] = useState('');
   const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState('');
+  const [pharmacyLoadError, setPharmacyLoadError] = useState('');
+  const [medicineLoadError, setMedicineLoadError] = useState('');
+  const [pharmacistLoadError, setPharmacistLoadError] = useState('');
   const [busy, setBusy] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   const [confirmation, setConfirmation] = useState<{ title: string; body: string; run: () => Promise<void> } | null>(null);
@@ -52,6 +54,8 @@ export function AdminWorkspace() {
   const [medicineId, setMedicineId] = useState<string | null>(null);
   const [pharmacies, setPharmacies] = useState<Pharmacy[]>([]);
   const [medicines, setMedicines] = useState<Medicine[]>([]);
+  const [pharmacists, setPharmacists] = useState<AdminPharmacist[]>([]);
+  const [verificationNotes, setVerificationNotes] = useState<Record<number, string>>({});
   const [statusFilter, setStatusFilter] = useState<Status>('Pending');
   const [catalogFilter, setCatalogFilter] = useState<MedicineReviewStatus>('Pending');
   const [search, setSearch] = useState('');
@@ -61,7 +65,7 @@ export function AdminWorkspace() {
   const wide = useWindowDimensions().width >= 760;
   const { tab: routeTab } = useLocalSearchParams<{ tab?: string }>();
   useEffect(() => {
-    const next: Tab = routeTab === 'pharmacies' || routeTab === 'catalog' || routeTab === 'riders' || routeTab === 'profile' ? routeTab : 'dashboard';
+    const next: Tab = routeTab === 'pharmacies' || routeTab === 'catalog' || routeTab === 'pharmacists' || routeTab === 'riders' || routeTab === 'profile' ? routeTab : 'dashboard';
     setTab(next); setDetailId(null); setMedicineId(null); setSearch(''); setNotice(''); setNotes('');
   }, [routeTab]);
   const detail = pharmacies.find(p => p.id === detailId);
@@ -69,16 +73,23 @@ export function AdminWorkspace() {
   const pendingMedCount = medicines.filter(m => m.status === 'Pending').length;
   const filteredPharmacies = useMemo(() => pharmacies.filter(p => p.status === statusFilter && `${p.name} ${p.address}`.toLowerCase().includes(search.toLowerCase())), [pharmacies, search, statusFilter]);
   const filteredMedicines = useMemo(() => medicines.filter(m => m.status === catalogFilter && `${m.name} ${m.pharmacy}`.toLowerCase().includes(search.toLowerCase())), [medicines, search, catalogFilter]);
+  const filteredPharmacists = useMemo(() => pharmacists.filter(member => `${member.name} ${member.email} ${member.pharmacy}`.toLowerCase().includes(search.toLowerCase())), [pharmacists, search]);
   const pharmacyCounts = reviewCounts(pharmacies);
   const medicineCounts = reviewCounts(medicines);
   function move(next: Tab) { setNotice(''); setNotes(''); setTab(next); setDetailId(null); setMedicineId(null); setSearch(''); router.setParams({ tab: next }); }
   function selectPharmacy(p: Pharmacy) { setNotice(''); setDetailId(p.id); setNotes(p.notes || ''); const pin = p.submitted_point ?? p.point; setLatitude(pin ? String(pin.lat) : ''); setLongitude(pin ? String(pin.lon) : ''); }
   useEffect(() => {
     let live = true;
-    setLoading(true); setLoadError('');
-    Promise.all([api.adminPharmacies(), api.adminMedicines()]).then(([p, m]) => {
-      if (live) { setPharmacies(p.map(pharmacyRow)); setMedicines(m.map(medicineRow)); }
-    }).catch(error => { if (live) setLoadError(error instanceof Error ? error.message : 'Could not load administration records.'); })
+    setLoading(true); setPharmacyLoadError(''); setMedicineLoadError(''); setPharmacistLoadError('');
+    Promise.allSettled([api.adminPharmacies(), api.adminMedicines(), api.adminPharmacists()]).then(([pharmacyResult, medicineResult, pharmacistResult]) => {
+      if (!live) return;
+      if (pharmacyResult.status === 'fulfilled') setPharmacies(pharmacyResult.value.map(pharmacyRow));
+      else setPharmacyLoadError(pharmacyResult.reason instanceof Error ? pharmacyResult.reason.message : 'Could not load pharmacy applications.');
+      if (medicineResult.status === 'fulfilled') setMedicines(medicineResult.value.map(medicineRow));
+      else setMedicineLoadError(medicineResult.reason instanceof Error ? medicineResult.reason.message : 'Could not load medicine submissions.');
+      if (pharmacistResult.status === 'fulfilled') setPharmacists(pharmacistResult.value);
+      else setPharmacistLoadError(pharmacistResult.reason instanceof Error ? pharmacistResult.reason.message : 'Could not load pharmacist memberships.');
+    })
       .finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
   }, [refreshKey]);
@@ -138,9 +149,30 @@ export function AdminWorkspace() {
       } });
     } catch (error) { failure(error); }
   }
+  function updatePharmacistVerification(member: AdminPharmacist, verified: boolean) {
+    if (busy) return;
+    const note = (verificationNotes[member.id] || '').trim();
+    if (!note) { setNotice('Enter the credentials checked or the reason for revoking verification.'); return; }
+    if (verified && note.length < 6) { setNotice('Record the credentials checked in at least 6 characters.'); return; }
+    const label = member.name || member.email || 'This pharmacist';
+    setConfirmation({
+      title: verified ? 'Verify pharmacist credentials?' : 'Revoke pharmacist verification?',
+      body: verified
+        ? `Confirm that you checked ${label}'s identity and current pharmacist credentials. Verification allows this account to open private prescription files and record clinical decisions.`
+        : `This will remove prescription review access for ${label}.`,
+      run: async () => {
+        const updated = await api.adminVerifyPharmacist(member.id, { verified, note });
+        setPharmacists(prev => prev.map(row => row.id === member.id ? updated : row));
+        setVerificationNotes(prev => ({ ...prev, [member.id]: '' }));
+        setNotice(`${label}: pharmacist verification ${verified ? 'enabled' : 'revoked'}.`);
+      },
+    });
+  }
   const back = () => { setDetailId(null); setMedicineId(null); setNotice(''); setNotes(''); };
-  const title = detail ? 'Application details' : medicine ? 'Medicine request' : tab === 'dashboard' ? 'Dashboard' : tab === 'pharmacies' ? 'Pharmacy applications' : tab === 'catalog' ? 'Medicine submissions' : 'Admin profile';
+  const title = detail ? 'Application details' : medicine ? 'Medicine request' : tab === 'dashboard' ? 'Dashboard' : tab === 'pharmacies' ? 'Pharmacy applications' : tab === 'catalog' ? 'Medicine submissions' : tab === 'pharmacists' ? 'Pharmacist verification' : 'Admin profile';
   const refresh = () => { if (!busy) setRefreshKey(value => value + 1); };
+  const activeLoadError = tab === 'pharmacies' ? pharmacyLoadError : tab === 'catalog' ? medicineLoadError : tab === 'pharmacists' ? pharmacistLoadError : tab === 'dashboard' ? [pharmacyLoadError, medicineLoadError].filter(Boolean).join(' ') : '';
+  const recordsUnavailable = (tab === 'pharmacies' && !!pharmacyLoadError) || (tab === 'catalog' && !!medicineLoadError) || (tab === 'pharmacists' && !!pharmacistLoadError);
   if (tab === 'riders') return <Page sectionGap={20}><View style={s.between}><Text accessibilityRole="header" style={s.title}>Rider applications</Text><TextLink title="Refresh" icon="refresh" onPress={refresh} /></View><AdminRiders refreshKey={refreshKey} /></Page>;
   return <>
     <Page scrollKey={`admin-${detail?.id ?? medicine?.id ?? tab}`}>
@@ -150,9 +182,9 @@ export function AdminWorkspace() {
       </View>
       {!!notice && <Card><View style={a.row}><Icon name="alert" size={22} /><Text accessibilityRole="alert" style={[s.text, { flex: 1 }]}>{notice}</Text></View></Card>}
       {loading && <View style={a.row}><ActivityIndicator accessibilityLabel="Loading administration records" color={colors.teal} /><Text style={s.muted}>Loading records...</Text></View>}
-      {!!loadError && <Card><Text accessibilityRole="alert" style={[s.text, { color: colors.danger }]}>{loadError}</Text><Button title="Try again" secondary onPress={refresh} /></Card>}
+      {!!activeLoadError && <Card><Text accessibilityRole="alert" style={[s.text, { color: colors.danger }]}>{activeLoadError}</Text><Button title="Try again" secondary onPress={refresh} /></Card>}
       {busy && !confirmation && <Text accessibilityRole="alert" style={s.muted}>Saving or downloading...</Text>}
-      {!loading && !loadError && <>
+      {!loading && !recordsUnavailable && <>
         {tab === 'dashboard' && !detail && !medicine && <>
           <Card><View style={a.row}><IconTile name="profile" /><View style={a.stack}><Text style={s.heading}>Welcome, {profile?.fullName || 'Administrator'}</Text></View></View></Card>
           <View style={{ gap: 16 }}><View style={a.grid}>
@@ -161,13 +193,14 @@ export function AdminWorkspace() {
               { label: 'Approved pharmacies', value: pharmacyCounts.approved, icon: 'pharmacy', onPress: () => { move('pharmacies'); setStatusFilter('Approved'); } },
               { label: 'Pending medicines', value: pendingMedCount, icon: 'medicine', onPress: () => { move('catalog'); setCatalogFilter('Pending'); } },
               { label: 'Approved medicines', value: medicineCounts.approved, icon: 'medicine', onPress: () => { move('catalog'); setCatalogFilter('Approved'); } },
+              { label: 'Pharmacists to verify', value: pharmacists.filter(m => !m.verified_pharmacist && m.active && m.pharmacy_status === 'Approved').length, icon: 'profile', onPress: () => move('pharmacists') },
             ] as { label: string; value: number; icon: IconName; onPress: () => void }[]).map(stat => <View key={stat.label} style={{ flexBasis: wide ? '22%' : '44%', flexGrow: 1 }}><Pressable accessibilityRole="link" accessibilityLabel={`${stat.label}: ${stat.value}`} onPress={stat.onPress} style={({ pressed }) => [s.card, { opacity: pressed ? 0.75 : 1 }]}><Icon name={stat.icon} size={24} /><Text style={[s.title, { fontSize: 28, lineHeight: 36 }]}>{stat.value}</Text><Text style={s.muted}>{stat.label}</Text></Pressable></View>)}
           </View></View>
           <Card><Text style={s.heading}>Recent activity</Text>{activity.length ? activity.map(event => <View key={event.id} style={{ gap: 6, paddingBottom: 16, borderBottomWidth: 1, borderColor: colors.line }}><View style={s.between}><Text style={[s.text, { flexShrink: 1, fontWeight: '600' }]}>{event.name}</Text><StatusBadge status={event.status} /></View><Text style={s.muted}>{event.actor_email}</Text><Text style={s.caption}>{new Date(event.created_at).toLocaleString('en-PH')}</Text></View>) : <Text style={s.muted}>No review actions yet.</Text>}</Card>
         </>}
         {tab === 'pharmacies' && !detail && <>
         <View style={{ gap: 16 }}><RecordSearch value={search} onChange={setSearch} placeholder="Search pharmacy or location" /><Filters values={['Draft', 'Pending', 'Needs Info', 'Approved', 'Rejected'] as const} selected={statusFilter} onChange={setStatusFilter} /><Text style={s.muted}>{filteredPharmacies.length} applications</Text></View>
-          {filteredPharmacies.map(p => <Card key={p.id}><View style={[a.row, { alignItems: 'flex-start' }]}><IconTile name="pharmacy" /><View style={a.stack}><View style={s.between}><Text style={[s.heading, { flexShrink: 1 }]}>{p.name}</Text><StatusBadge status={p.status} /></View><Text style={s.muted}>{p.address}</Text><Text style={s.caption}>Submitted {p.date}</Text></View></View><Button title={p.status === 'Pending' || p.status === 'Needs Info' ? 'Review application' : 'View application'} secondary icon="arrow-right" onPress={() => selectPharmacy(p)} /></Card>)}
+          {filteredPharmacies.map(p => <Card key={p.id}><View style={[a.row, { alignItems: 'flex-start' }]}><IconTile name="pharmacy" /><View style={a.stack}><View style={s.between}><Text style={[s.heading, { flexShrink: 1 }]}>{p.name}</Text><StatusBadge status={p.status} /></View><Text style={s.muted}>{p.address}</Text><Text style={s.caption}>Submitted {p.date}</Text></View></View><Button title={p.status === 'Pending' || p.status === 'Needs Info' ? 'Review application' : 'View application'} secondary onPress={() => selectPharmacy(p)} /></Card>)}
           {!filteredPharmacies.length && <Card><IconTile name="pharmacy" /><Text style={s.heading}>No applications found</Text><Text style={s.muted}>{search ? 'Try another pharmacy name or location.' : 'Try another status.'}</Text></Card>}
         </>}
         {detail && <>
@@ -181,8 +214,29 @@ export function AdminWorkspace() {
         </>}
         {tab === 'catalog' && !medicine && <>
           <View style={{ gap: 16 }}><RecordSearch value={search} onChange={setSearch} placeholder="Search medicine or pharmacy" /><Filters values={['Pending', 'Approved', 'Rejected'] as const} selected={catalogFilter} onChange={setCatalogFilter} /><Text style={s.muted}>{filteredMedicines.length} submissions</Text></View>
-          {filteredMedicines.map(m => <Card key={m.id}><View style={[a.row, { alignItems: 'flex-start' }]}><IconTile name="medicine" /><View style={a.stack}><View style={s.between}><Text style={[s.heading, { flexShrink: 1 }]}>{m.name}</Text><StatusBadge status={m.status} /></View><Text style={s.text}>{m.description}</Text><Text style={s.muted}>{m.pharmacy}</Text><Text style={s.caption}>Submitted {m.date}</Text></View></View><Button title={m.status === 'Pending' ? 'Review request' : 'View medicine'} secondary icon="arrow-right" onPress={() => { setMedicineId(m.id); setNotes(m.notes || ''); setNotice(''); }} /></Card>)}
+          {filteredMedicines.map(m => <Card key={m.id}><View style={[a.row, { alignItems: 'flex-start' }]}><IconTile name="medicine" /><View style={a.stack}><View style={s.between}><Text style={[s.heading, { flexShrink: 1 }]}>{m.name}</Text><StatusBadge status={m.status} /></View><Text style={s.text}>{m.description}</Text><Text style={s.muted}>{m.pharmacy}</Text><Text style={s.caption}>Submitted {m.date}</Text></View></View><Button title={m.status === 'Pending' ? 'Review request' : 'View medicine'} secondary onPress={() => { setMedicineId(m.id); setNotes(m.notes || ''); setNotice(''); }} /></Card>)}
           {!filteredMedicines.length && <Card><IconTile name="medicine" /><Text style={s.heading}>No medicine submissions</Text><Text style={s.muted}>{search ? 'Try another medicine or pharmacy name.' : 'Pharmacy submissions will appear here for review.'}</Text></Card>}
+        </>}
+        {tab === 'pharmacists' && <>
+          <Card><Text style={s.heading}>Review access</Text><Text style={s.muted}>Check the pharmacist’s identity and current credentials before enabling access to prescription files. Branch credentials are available under Pharmacy applications.</Text></Card>
+          <View style={{ gap: 12 }}><RecordSearch value={search} onChange={setSearch} placeholder="Search pharmacist or pharmacy" /><Text style={s.muted}>{filteredPharmacists.length} pharmacist memberships</Text></View>
+          {filteredPharmacists.map(member => {
+            const eligible = member.active && member.pharmacy_status === 'Approved';
+            const canChangeAccess = member.verified_pharmacist || eligible;
+            const note = verificationNotes[member.id] || '';
+            return <Card key={member.id}>
+              <View style={[s.between, { alignItems: 'flex-start' }]}>
+                <View style={{ flex: 1, gap: 6 }}><Text style={s.heading}>{member.name || member.email || `Pharmacist #${member.id}`}</Text><Text style={s.muted}>{member.email}</Text></View>
+                <Badge text={member.verified_pharmacist ? 'Verified' : 'Needs verification'} warning={!member.verified_pharmacist} />
+              </View>
+              <DetailRow label="Pharmacy" value={member.pharmacy || 'Unknown'} />
+              <DetailRow label="Branch status" value={member.pharmacy_status} />
+              {!eligible && !member.verified_pharmacist && <Text style={[s.muted, { color: colors.danger }]}>An active membership at an approved pharmacy is required before verification.</Text>}
+              <CheckoutField label={member.verified_pharmacist ? 'Reason for revoking' : 'Credentials checked'} value={note} onChangeText={value => setVerificationNotes(prev => ({ ...prev, [member.id]: value }))} maxLength={1000} editable={!busy} placeholder={member.verified_pharmacist ? 'Enter why review access should be revoked' : 'For example: identity and pharmacist registration checked'} />
+              <Button title={member.verified_pharmacist ? 'Revoke review access' : 'Verify pharmacist'} secondary={member.verified_pharmacist} disabled={busy || !canChangeAccess || !note.trim() || (!member.verified_pharmacist && note.trim().length < 6)} onPress={() => updatePharmacistVerification(member, !member.verified_pharmacist)} />
+            </Card>;
+          })}
+          {!filteredPharmacists.length && <Card><Text style={s.heading}>{pharmacists.length ? 'No pharmacists match this search' : 'No pharmacist memberships found'}</Text><Text style={s.muted}>{pharmacists.length ? 'Try a different pharmacist or pharmacy name.' : 'Accepted pharmacist invitations will appear here.'}</Text></Card>}
         </>}
         {medicine && <>
           <Card><View style={s.between}><Text style={[s.heading, { flexShrink: 1 }]}>{medicine.name}</Text><StatusBadge status={medicine.status} /></View>{[['Strength / form', medicine.description], ['Generic', medicine.generic || 'Not supplied'], ['Classification', medicine.prescription === false ? 'OTC' : 'Prescription required'], ['Unit', medicine.unit || 'unit'], ['Pharmacy', medicine.pharmacy], ['Submitted', medicine.date], ['Request ID', medicine.id]].map(([label, value]) => <DetailRow key={label} label={label} value={value} />)}<Text style={s.muted}>Verify product and regulatory information before approval. Catalog approval does not set stock or prices.</Text></Card>

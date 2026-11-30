@@ -1,6 +1,5 @@
 import React, { useContext, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View, ScrollView, TextInput, useWindowDimensions, type StyleProp, type ViewStyle } from 'react-native';
-import { router } from 'expo-router';
 import { Icon, type IconName } from './icon';
 import { FontsReady, fontFamilies, Text } from './typography';
 export { Text } from './typography';
@@ -76,10 +75,8 @@ export function Badge({ text, warning = false, neutral = false }: { text: string
   </View>;
 }
 
-export function Back({ title, onBack }: { title: string; onBack?: () => void }) {
-  return <View style={{ gap: 6 }}><Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={onBack ?? (() => router.canGoBack() ? router.back() : router.replace('/'))} style={{ flexDirection: 'row', gap: 8, alignItems: 'center', minHeight: 44, alignSelf: 'flex-start', paddingRight: 16 }}>
-    <Icon name="back" size={20} color={colors.muted} /><Text style={s.muted}>Back</Text>
-  </Pressable><Text accessibilityRole="header" style={s.title}>{title}</Text></View>;
+export function Back({ title }: { title: string; onBack?: () => void }) {
+  return <Text accessibilityRole="header" style={s.title}>{title}</Text>;
 }
 
 export function Search({ value, onChange, onSubmit, inline = false, onDark = false, hero = false }: { value: string; onChange: (value: string) => void; onSubmit: () => void; inline?: boolean; onDark?: boolean; hero?: boolean }) {

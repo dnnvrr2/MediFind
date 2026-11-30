@@ -1,8 +1,13 @@
-# Run MediFind on a phone
+# Test MediFind on Android
 
-1. Keep the phone and computer on the same Wi-Fi network.
-2. Double-click `Start MediFind Local.cmd` in the project folder. It opens the API and Expo in separate terminals.
-3. Scan Expo's QR code with Expo Go. The app's local API address is configured as `http://192.168.1.5:8000` for this computer's current Wi-Fi address.
-4. To open the responsive web app from a phone browser on the same Wi-Fi, visit `http://192.168.1.5:8081`.
+## Customer APK
 
-If the Wi-Fi address changes, update `EXPO_PUBLIC_API_URL` in `frontend/.env`, `DJANGO_ALLOWED_HOSTS`, `CORS_ALLOWED_ORIGINS`, and `FRONTEND_BASE_URL` in `backend/.env`, then restart both terminals. If another device cannot connect, check that Windows permits Python and Node on the private network. These sample accounts and orders are local development data; ordering remains a preview and does not contact pharmacies.
+Install `output/apk/MediFind-customer-supabase-2026-11-29.apk` on the phone. The customer app connects to the hosted Supabase project, so the Desktop checkout, Django server, and Expo development server do not need to be running after installation. The phone does need an internet connection.
+
+The build includes the revised Search filters and MediFind splash screen. Customer sign-in, catalog, orders, prescription uploads, and notifications use the deployed Supabase functions.
+
+## Current scope
+
+The pharmacy, rider, and admin APIs have not all been migrated to Supabase yet. Those role-specific screens are not covered by this customer APK setup and may return an API migration message.
+
+The Android app reads `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` from `frontend/.env` when it is built. Rebuild the APK after changing either value.

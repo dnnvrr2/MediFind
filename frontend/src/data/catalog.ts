@@ -24,6 +24,11 @@ export function markCatalogUnavailable() {
   catalogListeners.forEach(listener => listener());
 }
 
+export function clearPrescriptionOffers() {
+  const prescriptionIds = new Set(medicines.filter(medicine => medicine.prescription).map(medicine => medicine.id));
+  offers.splice(0, offers.length, ...offers.filter(offer => !prescriptionIds.has(offer.medicineId)));
+}
+
 export function applyPharmacyCatalog(value: { medicines: Medicine[]; pharmacies: Pharmacy[]; offers: Offer[] }) {
   medicines.splice(0, medicines.length, ...value.medicines);
   pharmacies.splice(0, pharmacies.length, ...value.pharmacies);

@@ -19,7 +19,7 @@ export default function Orders() {
       <View style={s.between}><Text style={s.heading}>#{order.id}</Text><OrderStatusBadge status={order.status} /></View><Text style={s.caption}>{orderTime(order.createdAt)}</Text>
       <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}><Icon name="pharmacy" size={20} color={colors.muted} /><Text style={{ flex: 1, fontWeight: '600' }}>{order.pharmacy.name}</Text></View>
       <Text style={s.muted}>{order.lines.length} {order.lines.length === 1 ? 'item' : 'items'} · {order.method === 'pickup' ? 'Pickup' : 'Delivery'} · {order.payment}</Text>
-      <View style={s.between}><Text style={s.price}>{money(order.total)}</Text><View style={s.row}><Text style={s.link}>View details</Text><Icon name="arrow-right" size={18} /></View></View>
+      <View style={s.between}><Text style={s.price}>{money(order.total)}</Text><View style={s.row}><Text style={s.link}>View details</Text></View></View>
     </Pressable>)}
     {!shown.length && <View style={{ alignItems: 'center', paddingVertical: 32, gap: 16 }}><Icon name="orders" size={40} color={colors.muted} /><Text style={s.heading}>{previous ? 'No previous orders' : 'No current orders'}</Text><Button title="Browse medicines" onPress={() => router.push('/search')} /></View>}
   </Page>;

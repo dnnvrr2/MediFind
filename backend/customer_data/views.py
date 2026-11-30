@@ -2,14 +2,14 @@ from pathlib import Path
 import json
 from django.http import FileResponse
 from django.db import transaction
-from django.db.models import Q
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from rest_framework import generics, permissions, status
 from rest_framework.exceptions import ValidationError
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from .models import CustomerOrder, CustomerPrescription
+from .models import CustomerNotification, CustomerOrder, CustomerPrescription
 from .serializers import CustomerOrderSerializer, CustomerPrescriptionSerializer
 
 class OwnerCollectionMixin:
@@ -72,7 +72,7 @@ class PrescriptionListCreateView(OwnerCollectionMixin, generics.ListCreateAPIVie
     parser_classes = [JSONParser, MultiPartParser, FormParser]
 
     def get_queryset(self):
-        return super().get_queryset().filter(Q(pharmacy_review__isnull=False) | Q(data__status="draft"))
+        return super().get_queryset()
 
     @transaction.atomic
     def create(self, request, *args, **kwargs):
@@ -116,3 +116,73 @@ class PrescriptionFileView(APIView):
             return Response({"detail": "No file is attached."}, status=status.HTTP_404_NOT_FOUND)
         content_type = "application/pdf" if record.file.name.lower().endswith(".pdf") else "image/jpeg" if record.file.name.lower().endswith((".jpg", ".jpeg")) else "image/png"
         return FileResponse(record.file.open("rb"), as_attachment=True, filename=record.original_filename or "prescription", content_type=content_type)
+
+
+ORDER_NOTIFICATION_MESSAGES = {
+    "awaiting_confirmation": "Your order was sent to the pharmacy for confirmation.",
+    "confirmed": "The pharmacy confirmed your order.",
+    "preparing": "The pharmacy is preparing your order.",
+    "ready_for_pickup": "Your pickup order is ready.",
+    "ready_for_collection": "Your order is ready for rider pickup.",
+    "collected": "Your pickup order was collected.",
+    "cancelled": "Your order was cancelled.",
+    "rejected": "The pharmacy could not accept your order.",
+    "rider_collected": "The rider picked up your order.",
+    "out_for_delivery": "Your order is out for delivery.",
+    "delivered": "Your order was delivered.",
+    "delivery_issue": "Delivery could not be completed. The pharmacy will follow up.",
+    "delivery_retry": "A delivery retry has been approved.",
+    "returning": "Your order is being returned to the pharmacy.",
+    "returned": "Your order was returned to the pharmacy.",
+}
+PRESCRIPTION_NOTIFICATION_MESSAGES = {
+    "pending": "Your prescription was sent to the pharmacy for review.",
+    "approved": "The pharmacist approved your prescription request.",
+    "partially_approved": "The pharmacist partially approved your prescription request.",
+    "rejected": "The pharmacist could not approve your prescription request.",
+    "needs_clearer_photo": "The pharmacist needs a clearer prescription image.",
+}
+
+
+def notification_data(row):
+    messages = ORDER_NOTIFICATION_MESSAGES if row.kind == "order" else PRESCRIPTION_NOTIFICATION_MESSAGES
+    kind_label = "Order" if row.kind == "order" else "Prescription"
+    return {
+        "id": row.pk,
+        "kind": row.kind,
+        "reference": row.reference,
+        "status": row.status,
+        "title": f"{kind_label} update",
+        "message": messages.get(row.status, f"Your {row.kind} status changed."),
+        "created_at": row.created_at,
+        "read_at": row.read_at,
+    }
+
+
+class CustomerNotificationsView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        rows = CustomerNotification.objects.filter(owner=request.user)[:100]
+        response = Response([notification_data(row) for row in rows])
+        response["Cache-Control"] = "private, no-store"
+        return response
+
+
+class CustomerNotificationReadView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request, pk):
+        row = get_object_or_404(CustomerNotification, pk=pk, owner=request.user)
+        if row.read_at is None:
+            row.read_at = timezone.now()
+            row.save(update_fields=["read_at"])
+        return Response(notification_data(row))
+
+
+class CustomerNotificationsReadAllView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request):
+        CustomerNotification.objects.filter(owner=request.user, read_at__isnull=True).update(read_at=timezone.now())
+        return Response(status=status.HTTP_204_NO_CONTENT)

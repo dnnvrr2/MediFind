@@ -17,11 +17,13 @@ function Draft({ record }: { record: Prescription }) {
   const [error, setError] = useState('');
   const selected = pharmacies.find(pharmacy => pharmacy.id === record.pharmacyId);
   return <Card>
-    <Text style={s.heading}>Send to a pharmacy</Text>
+    <Text style={s.heading}>Send your prescription</Text>
+    <Text style={s.muted}>Choose a pharmacy. Its pharmacist will review the medicines and quantities from your file.</Text>
+    <Text style={[s.heading, { paddingTop: 10 }]}>Send to a pharmacy</Text>
     {pharmacies.length ? pharmacies.map(pharmacy =>
       <Button key={pharmacy.id} title={pharmacy.name + (pharmacy.isOpen ? '' : ' - Closed')}
         secondary={record.pharmacyId !== pharmacy.id} disabled={!pharmacy.isOpen}
-        onPress={() => { edit(record.id, [], pharmacy.id); setError(''); }} />
+        onPress={() => { const result = edit(record.id, [], pharmacy.id); setError(result.ok ? '' : result.issue); }} />
     ) : <Text style={s.muted}>No pharmacies are accepting prescriptions.</Text>}
     {!!error && <Text accessibilityRole="alert" style={{ color: colors.danger }}>{error}</Text>}
     <Button title="Submit to pharmacist" icon="prescription" disabled={!selected?.isOpen} onPress={() => {
@@ -94,7 +96,7 @@ export default function PrescriptionDetail() {
         const m = medicines.find(m => m.id === l.medicineId);
         if (!m) return <Text key={l.medicineId} style={s.muted}>Requested medicine is currently unavailable.</Text>;
         return <View key={m.id} style={{ gap: 3 }}><Text style={s.text}>{m.name} · {m.strength}</Text><Text style={s.muted}>{l.quantity} {m.unit}{l.quantity === 1 ? '' : 's'} requested · {m.form}</Text></View>;
-      })}{!!record.note && <Text style={s.text}>Review reason: {record.note}</Text>}{record.status === 'rejected' && <Text style={s.muted}>No items approved. Replace the file to start another review.</Text>}{record.status === 'needs_clearer_photo' && <Text style={s.muted}>Upload a clearer image and resubmit.</Text>}</Card>}
+      })}{!record.requested.length && <Text style={s.muted}>The pharmacist will identify medicines and quantities from your file.</Text>}{!!record.note && <Text style={s.text}>Review reason: {record.note}</Text>}{record.status === 'rejected' && <Text style={s.muted}>No items approved. Replace the file to start another review.</Text>}{record.status === 'needs_clearer_photo' && <Text style={s.muted}>Upload a clearer image and resubmit.</Text>}</Card>}
       {record.status === 'draft' && <Draft key={`${record.id}-${record.revision}`} record={record} />}
       {record.status === 'pending' && <Card><Button title="Refresh review" secondary onPress={() => void refresh()} /></Card>}
       {(record.status === 'approved' || record.status === 'partially_approved') && <ApprovedItems key={`${record.id}-${record.revision}`} record={record} />}

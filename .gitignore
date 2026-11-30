@@ -14,5 +14,6 @@ __pycache__/
 *.log
 backend/*.sqlite3
 backend/.test-media*/
+backend/.local/
 backend/private_uploads/
 

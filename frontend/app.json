@@ -1,6 +1,6 @@
 {
   "expo": {
-    "version": "0.1.0",
+    "version": "0.1.1",
     "scheme": "medifind",
     "plugins": [
       "expo-router",
@@ -13,6 +13,15 @@
         }
       ],
       "expo-secure-store",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/brand/mark.png",
+          "imageWidth": 180,
+          "resizeMode": "contain",
+          "backgroundColor": "#F7F9F8"
+        }
+      ],
       [
         "expo-location",
         {
@@ -31,6 +40,9 @@
       "typedRoutes": true
     },
     "android": {
+      "package": "com.medifind.app",
+      "versionCode": 2,
+      "usesCleartextTraffic": true,
       "adaptiveIcon": {
         "foregroundImage": "./assets/brand/adaptive-icon.png",
         "backgroundColor": "#10796F"

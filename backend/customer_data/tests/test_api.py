@@ -13,7 +13,7 @@ from django.utils.encoding import force_bytes
 from django.utils.http import urlsafe_base64_encode
 from accounts.models import Customer
 from administration.models import MedicineRequest, PharmacyApplication
-from customer_data.models import CustomerOrder
+from customer_data.models import CustomerNotification, CustomerOrder, CustomerPrescription
 from pharmacies.models import Inventory
 from pharmacies.services import public_id
 from rest_framework.test import APIClient
@@ -125,7 +125,7 @@ class CustomerApiFlowTests(TransactionTestCase):
     def test_orders_are_scoped_to_the_authenticated_customer(self):
         pharmacy = PharmacyApplication.objects.create(
             name="Branch", address="Carmen, Cagayan de Oro City", applicant="Owner",
-            email="branch@example.com", status="Approved", is_open=True,
+            email="branch@example.com", status="Approved", is_open=True, accepts_orders=True,
         )
         medicine = MedicineRequest.objects.create(
             pharmacy=pharmacy, name="Product", generic="Product", strength="1 mg",
@@ -144,6 +144,8 @@ class CustomerApiFlowTests(TransactionTestCase):
         )
         self.assertEqual(created.status_code, 201, created.data)
         self.assertTrue(created.data["data"]["managed"])
+        first_notice = CustomerNotification.objects.get(owner_id=first["customer"]["id"], kind="order", reference="ORDER-one")
+        self.assertEqual(first_notice.status, "awaiting_confirmation")
 
         invalid = self.client.post("/api/customer/orders/", {
             "external_id": "DEMO-blocked", "data": {**details, "pharmacy": {"id": "healthplus"}},
@@ -185,6 +187,11 @@ class CustomerApiFlowTests(TransactionTestCase):
             "external_id": "RX-0001", "data": json.dumps(record), "file": uploaded,
         }, format="multipart")
         self.assertEqual(response.status_code, 201, response.data)
+        saved = CustomerPrescription.objects.get(external_id="RX-0001")
+        self.assertEqual(saved.data["status"], "draft")
+        self.assertEqual(saved.original_filename, "sample.png")
+        with open(saved.file.path, "rb") as stored_file:
+            self.assertTrue(stored_file.read(8).startswith(b"MDFILE1:"))
         file_path = f"/api/customer/prescriptions/{response.data['id']}/file/"
         self.assertTrue(response.data["file_url"].endswith(file_path))
         file_response = self.client.get(file_path)
@@ -196,6 +203,25 @@ class CustomerApiFlowTests(TransactionTestCase):
         stranger = self.register("rx-stranger@example.com")
         self.authenticate(stranger["access"])
         self.assertEqual(self.client.get(file_path).status_code, 404)
+
+    def test_status_notifications_are_private_and_can_be_marked_read(self):
+        owner = self.register("notification-owner@example.com")
+        account = Customer.objects.get(email="notification-owner@example.com")
+        item = CustomerNotification.objects.create(owner=account, kind="order", reference="ORDER-123", status="out_for_delivery", event_key="order:ORDER-123:out_for_delivery:1")
+        self.authenticate(owner["access"])
+        listed = self.client.get("/api/customer/notifications/")
+        self.assertEqual(listed.status_code, 200)
+        self.assertEqual(listed.data[0]["message"], "Your order is out for delivery.")
+        self.assertIsNone(listed.data[0]["read_at"])
+        self.client.credentials()
+        stranger = self.register("notification-stranger@example.com")
+        self.authenticate(stranger["access"])
+        self.assertEqual(self.client.get("/api/customer/notifications/").data, [])
+        self.assertEqual(self.client.post(f"/api/customer/notifications/{item.pk}/read/").status_code, 404)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {owner['access']}")
+        marked = self.client.post(f"/api/customer/notifications/{item.pk}/read/")
+        self.assertEqual(marked.status_code, 200)
+        self.assertIsNotNone(marked.data["read_at"])
 
     def test_logout_blacklists_refresh_token(self):
         account = self.register("logout@example.com")

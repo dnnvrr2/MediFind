@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type PropsWithChildren } from 'react';
 import { ApiError, api, clearSession, onSessionCleared, hasSession, setSession, type ApiCustomer, type ApiSession } from '../api/client';
 
-export type CustomerProfile = { id?: number; fullName: string; firstName?: string; lastName?: string; email: string; phone: string; isStaff?: boolean; pharmacyStatus?: string | null; isRider?: boolean };
+export type CustomerProfile = { id?: number; fullName: string; firstName?: string; lastName?: string; email: string; phone: string; photoUrl?: string | null; isStaff?: boolean; pharmacyStatus?: string | null; isRider?: boolean };
 type ProfileFields = { firstName: string; lastName: string; phone: string };
 type RegistrationProfile = ProfileFields & Pick<CustomerProfile, 'email'>;
 type ProfileResult = { ok: true; isStaff: boolean; profile: CustomerProfile } | { ok: false; issue: string };
@@ -12,6 +12,7 @@ type ProfileContext = {
   register: (profile: RegistrationProfile, password: string) => Promise<ProfileResult>;
   signIn: (email: string, password: string) => Promise<ProfileResult>;
   update: (profile: ProfileFields) => Promise<ProfileResult>;
+  updatePhoto: (file: import('../api/client').UploadFile) => Promise<{ ok: true } | { ok: false; issue: string }>;
   signOut: () => Promise<void>;
 };
 const Context = createContext<ProfileContext | null>(null);
@@ -33,7 +34,7 @@ function fromApi(value: ApiCustomer): CustomerProfile {
   return {
     id: value.id, fullName: value.full_name, firstName: firstName || legacyFirst,
     lastName: firstName ? value.last_name?.trim() ?? '' : legacyLast.join(' '),
-    email: value.email, phone: value.phone, isStaff: value.is_staff === true,
+    email: value.email, phone: value.phone, photoUrl: value.profile_photo_url ?? null, isStaff: value.is_staff === true,
     pharmacyStatus: value.pharmacy_status, isRider: value.is_rider === true,
   };
 }
@@ -45,7 +46,11 @@ export function ProfileProvider({ children }: PropsWithChildren) {
   useEffect(() => onSessionCleared(() => setProfile(null)), []);
   useEffect(() => { let active = true; api.restoreSession().then(customer => { if (active && customer) setProfile(fromApi(customer)); }).catch(() => undefined).finally(() => { if (active) setReady(true); }); return () => { active = false; }; }, []);
   const refreshProfile = useCallback(async (replaceAccount = false) => { const customer = await api.me(); setProfile(previous => replaceAccount || previous?.email === customer.email ? fromApi(customer) : previous); }, []);
-  async function accept(session: ApiSession) { await setSession(session); setProfile(fromApi(session.customer)); }
+  async function accept(session: ApiSession) {
+    await setSession(session);
+    setProfile(fromApi(session.customer));
+    void api.me().then(customer => setProfile(previous => previous?.email === customer.email ? fromApi(customer) : previous)).catch(() => undefined);
+  }
   return <Context.Provider value={{
     profile,
     ready,
@@ -71,6 +76,11 @@ export function ProfileProvider({ children }: PropsWithChildren) {
         setProfile(fromApi(updated));
         return { ok: true, isStaff: updated.is_staff === true, profile: fromApi(updated) };
       } catch (error) { return { ok: false, issue: issueOf(error) }; }
+    },
+    updatePhoto: async file => {
+      if (!hasSession()) return { ok: false, issue: 'Sign in again to update your photo.' };
+      try { setProfile(fromApi(await api.updateProfilePhoto(file))); return { ok: true }; }
+      catch (error) { return { ok: false, issue: issueOf(error) }; }
     },
     signOut: async () => { await api.logout(); },
   }}>{children}</Context.Provider>;

@@ -107,16 +107,20 @@ def save_prescription(record, data, upload, user):
         data.setdefault("requested", [])
         if not isinstance(data.get("requested", []), list) or not 0 <= len(data["requested"]) <= 100 or any(not isinstance(line, dict) for line in data["requested"]):
             raise ValidationError("Use a valid list of requested medicines.")
-        available = inventory_lookup(pharmacy)
+        known_rx = {public_id(medicine) for medicine in MedicineRequest.objects.filter(status="Approved", prescription=True)}
         ids = set()
         for line in data["requested"]:
             mid = line.get("medicineId")
-            if mid in ids or mid not in available:
-                raise ValidationError("Choose distinct medicines listed by this pharmacy.")
+            if not isinstance(mid, str) or mid in ids or mid not in known_rx:
+                raise ValidationError("Choose distinct prescription medicines from the catalog.")
             ids.add(mid)
             integer(line.get("quantity"), "Requested quantity", 100)
     review, _ = PrescriptionReview.objects.update_or_create(prescription=record, defaults={"pharmacy": pharmacy, "revision": revision, "status": state, "approved": [], "note": "", "reviewer": None, "reviewed_at": None, "version": (existing.version + 1) if existing else 1})
     audit(pharmacy, user, "Prescription submitted" if state == "pending" else "Prescription replaced", record.external_id)
+    if state == "pending":
+        from customer_data.notifications import record_status_notification
+        marker = f"{revision}:{data.get('updatedAt') or int(timezone.now().timestamp() * 1000)}"
+        record_status_notification(user, "prescription", record.external_id, state, marker)
     return data
 
 
@@ -205,6 +209,8 @@ def create_order(user, external_id, submitted):
         for row, qty, rx, revision in allocations:
             OrderAllocation.objects.create(order=managed, inventory=row, quantity=qty, price=row.price, prescription=rx, prescription_revision=revision)
         audit(pharmacy, user, "Order submitted", external_id)
+        from customer_data.notifications import record_status_notification
+        record_status_notification(user, "order", external_id, "awaiting_confirmation", str(at))
         return order
 
 
@@ -251,6 +257,8 @@ def order_action(managed, user, status, note="", version=None):
         managed.version += 1
         managed.save(update_fields=["version", "reservation"])
         audit(managed.pharmacy, user, "Order " + status, managed.order.external_id, note)
+        from customer_data.notifications import record_status_notification
+        record_status_notification(managed.order.owner, "order", managed.order.external_id, status, at)
         return managed
 
 
@@ -286,6 +294,8 @@ def undo_order_action(managed, user, expected_status, version):
         managed.version += 1
         managed.save(update_fields=["version", "reservation"])
         audit(managed.pharmacy, user, "Order progress undone", managed.order.external_id, f"{expected_status} -> {previous}")
+        from customer_data.notifications import record_status_notification
+        record_status_notification(managed.order.owner, "order", managed.order.external_id, previous, data["updatedAt"])
         return managed
 
 
@@ -326,11 +336,15 @@ def rider_updated(delivery, actor):
         if delivery.status in ("accepted", "at_pharmacy") and data.get("status") in ("delivery_issue", "delivery_retry"):
             state = "delivery_retry"
         if state:
+            previous = data.get("status")
             data["status"] = state
             data["updatedAt"] = int(timezone.now().timestamp() * 1000)
             data.setdefault("events", []).append({"status": state, "at": data["updatedAt"], "note": "Rider status: " + delivery.get_status_display()})
             managed.order.data = data
             managed.order.save(update_fields=["data", "updated_at"])
+            if state != previous:
+                from customer_data.notifications import record_status_notification
+                record_status_notification(managed.order.owner, "order", managed.order.external_id, state, data["updatedAt"])
         if delivery.status in ("delivered", "returned"):
             # Returned medicine must be inspected before it can be manually restocked.
             release_or_consume(managed, consume=True)

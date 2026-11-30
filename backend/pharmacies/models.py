@@ -1,6 +1,7 @@
 import uuid
 from django.conf import settings
 from django.db import models
+from customer_data.encryption import EncryptedJSONField, EncryptedTextField
 
 
 class PharmacyMember(models.Model):
@@ -63,8 +64,8 @@ class PrescriptionReview(models.Model):
     pharmacy = models.ForeignKey("administration.PharmacyApplication", on_delete=models.PROTECT)
     revision = models.PositiveIntegerField(default=1)
     status = models.CharField(max_length=30, default="pending")
-    approved = models.JSONField(default=list)
-    note = models.TextField(blank=True)
+    approved = EncryptedJSONField(default=list)
+    note = EncryptedTextField(blank=True)
     reviewer = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT)
     reviewed_at = models.DateTimeField(null=True)
     version = models.PositiveIntegerField(default=1)
@@ -90,10 +91,10 @@ class OrderAllocation(models.Model):
 class PharmacyAudit(models.Model):
     pharmacy = models.ForeignKey("administration.PharmacyApplication", on_delete=models.PROTECT, related_name="activity")
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
-    payload = models.JSONField(default=dict, blank=True)
+    payload = EncryptedJSONField(default=dict, blank=True)
     action = models.CharField(max_length=80)
     target = models.CharField(max_length=100, blank=True)
-    note = models.TextField(blank=True)
+    note = EncryptedTextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

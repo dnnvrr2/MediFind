@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { TextInput, View, useWindowDimensions } from 'react-native';
+import { AccessibilityInfo, LayoutAnimation, Platform, Pressable, TextInput, UIManager, View, useWindowDimensions } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCatalog, searchMedicines, pharmacies, offers, money } from '../data/catalog';
 import { Page, Back, Search, Button, FilterChips, Text, colors, s } from '../components/ui';
@@ -8,6 +8,7 @@ import { MedicineRow } from '../components/medicine-row';
 import { useLocation } from '../state/location';
 import { matchesArea } from '../domain/locations';
 import { LocationPicker } from '../components/location-picker';
+import { usePrescriptions } from '../state/prescriptions';
 
 type SortMode = 'Relevant' | 'Price: low to high' | 'Price: high to low' | 'Distance';
 type Availability = 'All' | 'In stock';
@@ -36,9 +37,29 @@ export default function SearchResults() {
   const [minPrice, setMinPrice] = useState('');
   const [maxPrice, setMaxPrice] = useState('');
   const [maxDistance, setMaxDistance] = useState('');
+  const [filtersExpanded, setFiltersExpanded] = useState(false);
+  const [reduceMotion, setReduceMotion] = useState(true);
   const { area, point } = useLocation();
+  const { records } = usePrescriptions();
   const wide = useWindowDimensions().width >= 760;
   useEffect(() => setQuery(q), [q]);
+  useEffect(() => {
+    let mounted = true;
+    if (Platform.OS === 'android') UIManager.setLayoutAnimationEnabledExperimental?.(true);
+    AccessibilityInfo.isReduceMotionEnabled().then(value => { if (mounted) setReduceMotion(value); }).catch(() => undefined);
+    const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduceMotion);
+    return () => { mounted = false; subscription.remove(); };
+  }, []);
+
+  const toggleFilters = () => {
+    if (!reduceMotion) LayoutAnimation.configureNext({
+      duration: 200,
+      create: { type: LayoutAnimation.Types.easeInEaseOut, property: LayoutAnimation.Properties.opacity, duration: 200 },
+      update: { type: LayoutAnimation.Types.easeInEaseOut, duration: 200 },
+      delete: { type: LayoutAnimation.Types.easeInEaseOut, property: LayoutAnimation.Properties.opacity, duration: 160 },
+    });
+    setFiltersExpanded(value => !value);
+  };
 
   const rows = useMemo(() => {
     const allowedPharmacies = pharmacies.filter(p => matchesArea(p.address, area));
@@ -54,39 +75,54 @@ export default function SearchResults() {
       const pricedOffers = localOffers.filter(o => (availability === 'All' || o.stock > 0) && (validLow === null || o.price >= validLow) && (validHigh === null || o.price <= validHigh));
       const distances = allowedPharmacies.filter(p => pricedOffers.some(o => o.pharmacyId === p.id) && p.point && point).map(p => distanceKm(point!, p.point!));
       const nearest = distances.length ? Math.min(...distances) : null;
-      const available = localOffers.length > 0 && pricedOffers.length > 0;
-      const withinDistance = validDistance === null || (nearest !== null && nearest <= validDistance);
-      return { medicine: m, localOffers, pricedOffers, available, nearest, withinDistance, minOffer: pricedOffers.length ? Math.min(...pricedOffers.map(o => o.price)) : null };
+      const needsApproval = m.prescription && !records.some(record => ['approved', 'partially_approved'].includes(record.status) && record.approved.some(line => line.medicineId === m.id));
+      const needsPrescriptionCheck = m.prescription && localOffers.length === 0 && needsApproval;
+      const available = needsPrescriptionCheck || (localOffers.length > 0 && pricedOffers.length > 0);
+      const withinDistance = needsPrescriptionCheck || validDistance === null || (nearest !== null && nearest <= validDistance);
+      return { medicine: m, localOffers, pricedOffers, available, nearest, withinDistance, needsPrescriptionCheck, minOffer: pricedOffers.length ? Math.min(...pricedOffers.map(o => o.price)) : null };
     }).filter(row => row.available && row.withinDistance).sort((a, b) => {
       if (sort === 'Price: low to high') return (a.minOffer ?? Infinity) - (b.minOffer ?? Infinity);
       if (sort === 'Price: high to low') return (b.minOffer ?? -Infinity) - (a.minOffer ?? -Infinity);
       if (sort === 'Distance' && point) return (a.nearest ?? Infinity) - (b.nearest ?? Infinity);
       return 0;
     });
-  }, [area, availability, filter, maxDistance, maxPrice, minPrice, point, productType, q, sort]);
+  }, [area, availability, filter, maxDistance, maxPrice, minPrice, point, productType, q, records, sort]);
 
-  const numberInput = (label: string, value: string, change: (v: string) => void, placeholder: string) => <View style={{ flex: 1, minWidth: 130, gap: 5 }}><Text style={s.caption}>{label}</Text><TextInput accessibilityLabel={label} keyboardType="decimal-pad" value={value} onChangeText={v => change(v.replace(/[^\d.]/g, '').replace(/(\..*)\./g, '$1'))} placeholder={placeholder} placeholderTextColor={colors.muted} style={[s.input, { minHeight: 44, paddingVertical: 8, paddingHorizontal: 12, borderWidth: 1, borderColor: '#AEBFB7', borderRadius: 8, backgroundColor: colors.white }]} /></View>;
+  const numberInput = (label: string, value: string, change: (v: string) => void, placeholder: string, fullWidth = false) => <View style={{ width: fullWidth ? '100%' : undefined, flex: fullWidth ? undefined : 1, minWidth: 0, gap: 5 }}><Text numberOfLines={1} style={[s.caption, { flexShrink: 1 }]}>{label}</Text><TextInput accessibilityLabel={label} keyboardType="decimal-pad" value={value} onChangeText={v => change(v.replace(/[^\d.]/g, '').replace(/(\..*)\./g, '$1'))} placeholder={placeholder} placeholderTextColor={colors.muted} style={[s.input, { flex: 0, minWidth: 0, width: '100%', minHeight: 46, paddingVertical: 8, paddingHorizontal: 10, borderWidth: 1, borderColor: '#AEBFB7', borderRadius: 8, backgroundColor: colors.white }]} /></View>;
+
+  const medicineTypeLabel = filter === 'OTC' ? 'OTC' : filter === 'Rx' ? 'Prescription' : 'All types';
 
   return <Page scrollKey={`search:${q}:${filter}`}><Back title="Search medicines" />
     <LocationPicker />
     <Search value={query} onChange={setQuery} onSubmit={() => router.setParams({ q: query, filter })} />
-    <View style={{ gap: 14, padding: wide ? 18 : 14, borderWidth: 1, borderColor: colors.line, borderRadius: 12, backgroundColor: colors.white }}>
-      <View style={{ gap: 6 }}><Text style={s.caption}>MEDICINE TYPE</Text><FilterChips options={[{ value: 'All', label: 'All types' }, { value: 'OTC', label: 'OTC' }, { value: 'Rx', label: 'Prescription' }]} selected={filter} onSelect={value => router.setParams({ filter: value })} accessibilityLabel="Filter medicines by prescription type" /></View>
-      <View style={{ gap: 6 }}><Text style={s.caption}>BRAND OR GENERIC</Text><FilterChips options={[{ value: 'All', label: 'All' }, { value: 'Generic', label: 'Generic' }, { value: 'Brand', label: 'Brand' }]} selected={productType} onSelect={setProductType} accessibilityLabel="Filter generic or brand medicines" /></View>
-      <View style={{ gap: 6 }}><Text style={s.caption}>AVAILABILITY</Text><FilterChips options={[{ value: 'All', label: 'All stock' }, { value: 'In stock', label: 'In stock' }]} selected={availability} onSelect={setAvailability} accessibilityLabel="Filter by stock availability" /></View>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
-        {numberInput('Minimum price (₱)', minPrice, setMinPrice, 'Any')}
-        {numberInput('Maximum price (₱)', maxPrice, setMaxPrice, 'Any')}
-        {numberInput('Within distance (km)', maxDistance, setMaxDistance, 'Any')}
-      </View>
-      {!point && !!maxDistance && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}><Icon name="location" size={17} color={colors.muted} /><Text style={[s.caption, { flex: 1 }]}>Choose a precise location to filter by distance.</Text></View>}
-      {!point && !maxDistance && <View style={s.between}><Text style={s.caption}>SORT</Text><Text style={s.caption}>Distance sorting uses a precise selected location.</Text></View>}
-      <View style={{ gap: 6 }}><Text style={s.caption}>SORT RESULTS</Text><FilterChips options={[{ value: 'Relevant', label: 'Recommended' }, { value: 'Price: low to high', label: 'Price ↑' }, { value: 'Price: high to low', label: 'Price ↓' }, { value: 'Distance', label: 'Distance' }]} selected={sort} onSelect={setSort} accessibilityLabel="Sort medicine results" /></View>
+    <View style={{ borderWidth: 1, borderColor: colors.line, borderRadius: 12, backgroundColor: colors.white, overflow: 'hidden' }}>
+      <Pressable accessibilityRole="button" accessibilityLabel={`Search filters. Medicine type: ${medicineTypeLabel}. Brand or generic: ${productType}.`} accessibilityHint={filtersExpanded ? 'Collapse search filters' : 'Expand search filters'} accessibilityState={{ expanded: filtersExpanded }} onPress={toggleFilters} style={({ pressed }) => [{ minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: wide ? 18 : 14, paddingVertical: 10 }, pressed && { opacity: 0.78 }]}>
+        <Icon name="filter" size={22} color={colors.teal} />
+        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+          <Text style={s.heading}>Filters</Text>
+          <Text style={s.caption}>Medicine type: {medicineTypeLabel} · Brand or generic: {productType}</Text>
+        </View>
+      </Pressable>
+      {filtersExpanded && <View style={{ paddingHorizontal: wide ? 18 : 14, paddingBottom: 14, gap: 14 }}>
+        <View style={{ gap: 6 }}><Text style={s.caption}>MEDICINE TYPE</Text><FilterChips options={[{ value: 'All', label: 'All types' }, { value: 'OTC', label: 'OTC' }, { value: 'Rx', label: 'Prescription' }]} selected={filter} onSelect={value => router.setParams({ filter: value })} accessibilityLabel="Filter medicines by prescription type" /></View>
+        <View style={{ gap: 6 }}><Text style={s.caption}>BRAND OR GENERIC</Text><FilterChips options={[{ value: 'All', label: 'All' }, { value: 'Generic', label: 'Generic' }, { value: 'Brand', label: 'Brand' }]} selected={productType} onSelect={setProductType} accessibilityLabel="Filter generic or brand medicines" /></View>
+        <View style={{ gap: 6 }}><Text style={s.caption}>AVAILABILITY</Text><FilterChips options={[{ value: 'All', label: 'All stock' }, { value: 'In stock', label: 'In stock' }]} selected={availability} onSelect={setAvailability} accessibilityLabel="Filter by stock availability" /></View>
+        <View style={{ gap: 12 }}>
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            {numberInput('Min price (₱)', minPrice, setMinPrice, 'Any')}
+            {numberInput('Max price (₱)', maxPrice, setMaxPrice, 'Any')}
+          </View>
+          {numberInput('Distance (km)', maxDistance, setMaxDistance, 'Any', true)}
+        </View>
+        {!point && !!maxDistance && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}><Icon name="location" size={17} color={colors.muted} /><Text style={[s.caption, { flex: 1 }]}>Choose a precise location to filter by distance.</Text></View>}
+        {!point && !maxDistance && <Text style={s.caption}>Distance sorting uses a precise selected location.</Text>}
+        <View style={{ gap: 6 }}><Text style={s.caption}>SORT RESULTS</Text><FilterChips options={[{ value: 'Relevant', label: 'Recommended' }, { value: 'Price: low to high', label: 'Price low to high' }, { value: 'Price: high to low', label: 'Price high to low' }, { value: 'Distance', label: 'Distance' }]} selected={sort} onSelect={setSort} accessibilityLabel="Sort medicine results" /></View>
+      </View>}
     </View>
     {catalogStatus === 'ready' && <Text accessibilityLiveRegion="polite" style={s.muted}>{rows.length} {rows.length === 1 ? 'result' : 'results'}{q ? ` for “${q}”` : ` near ${area}`}</Text>}
     {catalogStatus === 'loading' && <SkeletonRows />}
     {catalogStatus === 'unavailable' && <View style={[s.card, { alignItems: 'center' }]}><Text style={s.muted}>Catalog unavailable. Try again shortly.</Text></View>}
-    {catalogStatus === 'ready' && !!rows.length && <View style={s.list}>{rows.map((row, i) => <MedicineRow key={row.medicine.id} medicine={row.medicine} last={i === rows.length - 1} price={row.minOffer === null ? undefined : money(row.minOffer)} stock={row.localOffers.reduce((sum, offer) => sum + offer.stock, 0)} onPress={() => router.push({ pathname: '/medicine/[id]', params: { id: row.medicine.id } })} />)}</View>}
+    {catalogStatus === 'ready' && !!rows.length && <View style={s.list}>{rows.map((row, i) => <MedicineRow key={row.medicine.id} medicine={row.medicine} last={i === rows.length - 1} price={row.minOffer === null ? undefined : money(row.minOffer)} stock={row.localOffers.length ? row.localOffers.reduce((sum, offer) => sum + offer.stock, 0) : undefined} availabilityLabel={row.needsPrescriptionCheck ? 'Submit prescription to check availability' : undefined} onPress={() => router.push({ pathname: '/medicine/[id]', params: { id: row.medicine.id } })} />)}</View>}
     {catalogStatus === 'ready' && !rows.length && <View style={{ gap: 16, alignItems: 'center', paddingVertical: 32 }}><Icon name="search" size={36} color={colors.muted} /><Text style={s.heading}>No medicines found</Text><Text style={[s.muted, { textAlign: 'center' }]}>Try another search or adjust your filters.</Text><Button title="Clear filters" secondary onPress={() => { setProductType('All'); setAvailability('All'); setSort('Relevant'); setMinPrice(''); setMaxPrice(''); setMaxDistance(''); router.setParams({ q: '', filter: 'All' }); }} /></View>}
   </Page>;
 }

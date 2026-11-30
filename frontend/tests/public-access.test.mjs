@@ -40,7 +40,8 @@ test('unapproved pharmacies expose application and profile instead of operationa
 
 test('public browsing stays open while customer records and submission routes require sign-in', () => {
   for (const path of ['/', '/search', '/medicine/paracetamol-tablet', '/availability/paracetamol-tablet', '/pharmacies', '/pharmacy/healthplus', '/help', '/privacy', '/terms', '/account/sign-in']) assert.equal(needsCustomer(path), false, path);
-  for (const path of ['/home', '/cart', '/checkout', '/prescriptions', '/prescriptions/upload', '/prescriptions/private-id', '/orders', '/orders/private-id/tracking', '/profile/edit', '/rider', '/rider/deliveries', '/rider/delivery/123']) assert.equal(needsCustomer(path), true, path);
+  for (const path of ['/home', '/cart', '/checkout', '/prescriptions', '/prescriptions/upload', '/prescriptions/private-id', '/notifications', '/orders', '/orders/private-id/tracking', '/profile/edit', '/rider', '/rider/deliveries', '/rider/delivery/123']) assert.equal(needsCustomer(path), true, path);
+  assert.equal(safeReturnTo('/notifications'), '/notifications');
 });
 
 test('shared sign-in resumes approved rider destinations and guards non-riders', () => {

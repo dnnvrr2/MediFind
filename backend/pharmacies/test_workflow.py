@@ -1,5 +1,6 @@
 from decimal import Decimal
 from datetime import timedelta
+import json
 from tempfile import TemporaryDirectory
 from django.contrib.admin.sites import AdminSite
 from django.contrib.messages.storage.fallback import FallbackStorage
@@ -12,12 +13,12 @@ from rest_framework.exceptions import APIException
 from rest_framework_simplejwt.tokens import AccessToken
 from accounts.models import Customer
 from administration.models import PharmacyApplication, MedicineRequest
-from customer_data.models import CustomerOrder
+from customer_data.models import CustomerNotification, CustomerOrder, CustomerPrescription
 from customer_data.admin import CustomerOrderAdmin
 from riders.models import RiderProfile, RiderDelivery, customer_confirmation_code
 from riders.admin import RiderDeliveryAdmin
 from riders.services import transition_delivery
-from .models import Inventory, PharmacyMember, PharmacyOrder
+from .models import Inventory, PharmacyMember, PharmacyOrder, PrescriptionReview
 from .services import create_order, public_id, order_action, assign_rider
 
 
@@ -81,6 +82,11 @@ class WorkflowConflictTests(APITestCase):
         self.pharmacy.save(update_fields=['is_open', 'accepts_orders'])
         with self.assertRaises(APIException):
             self.order('open-but-paused')
+
+    def test_order_status_changes_create_customer_notifications(self):
+        order, _ = self.ready()
+        statuses = set(CustomerNotification.objects.filter(owner=self.customer, kind='order', reference=order.external_id).values_list('status', flat=True))
+        self.assertEqual(statuses, {'awaiting_confirmation', 'confirmed', 'preparing', 'ready_for_collection'})
 
     def test_admin_dispatch_cannot_bypass_pharmacy_acceptance_or_cancelled_order(self):
         order = self.order()
@@ -174,6 +180,63 @@ class WorkflowConflictTests(APITestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn(str(empty.pk), [row['id'] for row in response.data['pharmacies']])
         self.assertFalse(any(row['pharmacyId'] == str(empty.pk) for row in response.data['offers']))
+
+    def test_prescription_stock_is_hidden_until_the_customer_has_a_branch_approval(self):
+        rx = MedicineRequest.objects.create(pharmacy=self.pharmacy, name='Restricted Rx', generic='Restricted', strength='10 mg', form='Tablet', unit='tablet', prescription=True, status='Approved')
+        Inventory.objects.create(medicine=rx, price=Decimal('8.25'), stock=12)
+        second = PharmacyApplication.objects.create(name='Second Rx branch', address='CDO', applicant='Owner', email='second-rx@example.com', status='Approved')
+        second_rx = MedicineRequest.objects.create(pharmacy=second, name='Restricted Rx', generic='Restricted', strength='10 mg', form='Tablet', unit='tablet', prescription=True, status='Approved')
+        Inventory.objects.create(medicine=second_rx, price=Decimal('7.50'), stock=9)
+        rx_id = public_id(rx)
+
+        public = self.client.get('/api/catalog/')
+        self.assertFalse(any(row['medicineId'] == rx_id for row in public.data['offers']))
+        self.assertIn(rx_id, [row['id'] for row in public.data['medicines']])
+        self.assertFalse(any(row['medicineId'] == rx_id for row in self.client.get('/api/customer/catalog/').data['offers']))
+
+        png = b'\x89PNG\r\n\x1a\n' + b'prescription-image'
+        prescription = {'id': 'RX-APPROVED', 'revision': 1, 'createdAt': 1, 'updatedAt': 1, 'file': {'uri': '', 'name': 'prescription.png', 'mimeType': 'image/png', 'size': len(png)}, 'status': 'pending', 'requested': [{'medicineId': rx_id, 'quantity': 3}], 'pharmacyId': str(self.pharmacy.pk), 'approved': [], 'note': ''}
+        submitted = self.client.post('/api/customer/prescriptions/', {
+            'external_id': 'RX-APPROVED', 'data': json.dumps(prescription),
+            'file': SimpleUploadedFile('prescription.png', png, content_type='image/png'),
+        }, format='multipart')
+        self.assertEqual(submitted.status_code, 201, submitted.data)
+        other_record = CustomerPrescription.objects.create(owner=self.employee, external_id='RX-OTHER', data={'revision': 1, 'status': 'approved'})
+        PrescriptionReview.objects.create(prescription=other_record, pharmacy=second, revision=1, status='approved', approved=[{'medicineId': rx_id, 'quantity': 3}])
+
+        pharmacist = Customer.objects.create_user('rx-reviewer@example.com', 'review-password-123', full_name='Pharmacist')
+        PharmacyMember.objects.create(user=pharmacist, pharmacy=self.pharmacy, role='pharmacist', verified_pharmacist=True)
+        self.client.force_authenticate(pharmacist)
+        review = self.client.get('/api/pharmacy/prescriptions/').data[0]
+        self.assertEqual(review['requested'][0]['name'], 'Restricted Rx')
+        decision = self.client.post(f"/api/pharmacy/prescriptions/{review['id']}/review/", {
+            'version': review['version'], 'status': 'approved', 'approved': [{'medicineId': rx_id, 'quantity': 3}],
+        }, format='json')
+        self.assertEqual(decision.status_code, 200, decision.data)
+
+        self.client.force_authenticate(self.customer)
+        customer = self.client.get('/api/customer/catalog/')
+        rx_offers = [row for row in customer.data['offers'] if row['medicineId'] == rx_id]
+        self.assertEqual(rx_offers, [{'medicineId': rx_id, 'pharmacyId': str(self.pharmacy.pk), 'price': 8.25, 'stock': 12}])
+        notices = CustomerNotification.objects.filter(owner=self.customer, kind='prescription', reference='RX-APPROVED').values_list('status', flat=True)
+        self.assertEqual(set(notices), {'pending', 'approved'})
+
+    def test_customer_can_request_catalog_rx_at_a_pharmacy_before_stock_is_revealed(self):
+        second = PharmacyApplication.objects.create(name='Rx source branch', address='CDO', applicant='Owner', email='rx-source@example.com', status='Approved')
+        rx = MedicineRequest.objects.create(pharmacy=second, name='Remote Rx', generic='Remote', strength='5 mg', form='Capsule', unit='capsule', prescription=True, status='Approved')
+        png = b'\x89PNG\r\n\x1a\n' + b'prescription-image'
+        payload = {'id': 'RX-request-before-stock', 'revision': 1, 'createdAt': 1, 'updatedAt': 1, 'file': {'uri': '', 'name': 'prescription.png', 'mimeType': 'image/png', 'size': len(png)}, 'status': 'pending', 'requested': [{'medicineId': public_id(rx), 'quantity': 1}], 'pharmacyId': str(self.pharmacy.pk), 'approved': [], 'note': ''}
+        response = self.client.post('/api/customer/prescriptions/', {
+            'external_id': 'RX-request-before-stock', 'data': json.dumps(payload),
+            'file': SimpleUploadedFile('prescription.png', png, content_type='image/png'),
+        }, format='multipart')
+        self.assertEqual(response.status_code, 201, response.data)
+        review = PrescriptionReview.objects.get(prescription__external_id='RX-request-before-stock')
+        self.assertEqual(review.pharmacy_id, self.pharmacy.pk)
+        self.assertEqual(review.status, 'pending')
+        self.assertEqual(review.prescription.data['requested'], payload['requested'])
+        notice = CustomerNotification.objects.get(owner=self.customer, kind='prescription', reference='RX-request-before-stock')
+        self.assertEqual(notice.status, 'pending')
 
     def test_public_login_ignores_expired_bearer(self):
         self.client.force_authenticate(user=None)

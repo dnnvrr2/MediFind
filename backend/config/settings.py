@@ -95,12 +95,22 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 PRIVATE_MEDIA_ROOT = Path(os.getenv("PRIVATE_MEDIA_ROOT", str(BASE_DIR / "private_uploads"))).resolve()
 MEDIA_ROOT = PRIVATE_MEDIA_ROOT
 MEDIA_URL = "/private-media/"  # Never added to public URL routes.
+encryption_keys = [key.strip() for key in os.getenv("PRESCRIPTION_ENCRYPTION_KEYS", "").split(",") if key.strip()]
+if not encryption_keys:
+    key_file = Path(os.getenv("PRESCRIPTION_ENCRYPTION_KEY_FILE", str(BASE_DIR / ".local" / "prescription-encryption.keys"))).resolve()
+    try:
+        encryption_keys = [key.strip() for key in key_file.read_text(encoding="ascii").splitlines() if key.strip() and not key.strip().startswith("#")]
+    except FileNotFoundError:
+        raise ImproperlyConfigured("Set PRESCRIPTION_ENCRYPTION_KEYS or provide the private prescription encryption key file.")
+if not encryption_keys:
+    raise ImproperlyConfigured("At least one prescription encryption key is required.")
+PRESCRIPTION_ENCRYPTION_KEYS = tuple(encryption_keys)
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": ["rest_framework_simplejwt.authentication.JWTAuthentication"],
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
     "DEFAULT_THROTTLE_CLASSES": ["rest_framework.throttling.AnonRateThrottle"],
-    "DEFAULT_THROTTLE_RATES": {"anon": "60/hour", "catalog": "120/minute", "auth": "120/hour", "login": "10/minute", "register": "100/hour" if DEBUG else "5/hour", "password_reset": "5/hour", "rider_action": "10/minute", "rider_issue": "10/hour", "delivery_code": "10/minute"},
+    "DEFAULT_THROTTLE_RATES": {"anon": "60/hour", "catalog": "2400/minute", "auth": "120/hour", "login": "10/minute", "register": "100/hour" if DEBUG else "5/hour", "password_reset": "5/hour", "rider_action": "10/minute", "rider_issue": "10/hour", "delivery_code": "10/minute"},
 }
 from datetime import timedelta
 SIMPLE_JWT = {"ACCESS_TOKEN_LIFETIME": timedelta(minutes=10), "REFRESH_TOKEN_LIFETIME": timedelta(days=7),
