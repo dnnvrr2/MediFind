@@ -1,7 +1,7 @@
 import { View, Linking } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCatalog, medicines, pharmacies, offers, money } from '../../data/catalog';
-import { Page, Back, Badge, Button, Text, colors, s } from '../../components/ui';
+import { Page, Back, Badge, Button, SkeletonDetail, SkeletonList, Text, colors, s } from '../../components/ui';
 import { DestinationMap } from '../../components/destination-map';
 import { Icon } from '../../components/icon';
 import { MedicineRow } from '../../components/medicine-row';
@@ -10,7 +10,7 @@ export default function PharmacyDetails() {
   const { status: catalogStatus } = useCatalog();
   const { id } = useLocalSearchParams<{ id: string }>();
   const p = pharmacies.find(p => p.id === id);
-  if (catalogStatus !== 'ready') return <Page><Back title="Pharmacy details" /><Text style={s.muted}>{catalogStatus === 'loading' ? 'Loading catalog...' : 'Catalog unavailable. Try again shortly.'}</Text></Page>;
+  if (catalogStatus !== 'ready') return <Page><Back title="Pharmacy details" />{catalogStatus === 'loading' ? <><SkeletonDetail label="Loading pharmacy details" /><SkeletonList rows={3} label="Loading listed medicines" /></> : <Text style={s.muted}>Catalog unavailable. Try again shortly.</Text>}</Page>;
   if (!p) return <Page><Back title="Pharmacy not found" /></Page>;
   const listings = offers.filter(o => o.pharmacyId === id);
   return <Page><Back title="Pharmacy details" /><View style={{ gap: 16 }}>

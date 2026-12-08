@@ -7,7 +7,7 @@ export function MedicineRow({ medicine: m, onPress, last = false, price, stock, 
   medicine: Medicine; onPress: () => void; last?: boolean; price?: string; stock?: number; actionLabel?: string; availabilityLabel?: string;
 }) {
   return <Pressable accessibilityRole="link" accessibilityLabel={`${actionLabel}: ${m.name}, ${m.strength}, ${m.form}`} onPress={onPress}
-    style={({ pressed }) => [{ padding: 16, flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: pressed ? colors.neutral : colors.white }, !last && s.divider]}>
+    style={({ pressed }) => [{ padding: 16, flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: pressed ? colors.neutral : colors.white, transform: [{ scale: pressed ? 0.992 : 1 }] }, !last && s.divider]}>
     <View style={{ width: 40, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 8, backgroundColor: '#F3F5F4' }}><Icon name="medicine" size={24} color={colors.muted} /></View>
     <View style={{ flex: 1, gap: 5 }}>
       <Text style={{ fontSize: 17, lineHeight: 25, fontWeight: '600' }}>{m.name}</Text>

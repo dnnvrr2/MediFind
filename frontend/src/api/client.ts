@@ -136,11 +136,20 @@ async function requestSupabase<T>(path: string, init: RequestInit = {}, retry = 
   return result as T;
 }
 
-async function uploadSupabaseFile<T>(path: string, file: UploadFile, retry = true): Promise<T> {
+async function uploadSupabaseFile<T>(
+  path: string,
+  file: UploadFile,
+  options: { fieldName?: string; parameters?: Record<string, string> } = {},
+  retry = true,
+): Promise<T> {
   if (!supabaseBase || !supabasePublishableKey) throw new ApiError('Supabase API configuration is missing.');
+  const fieldName = options.fieldName || 'file';
   if (Platform.OS === 'web') {
     const body = new FormData();
-    await appendUpload(body, 'file', file);
+    if (options.parameters) {
+      for (const [key, value] of Object.entries(options.parameters)) body.append(key, value);
+    }
+    await appendUpload(body, fieldName, file);
     return requestSupabase<T>(path, { method: 'POST', body });
   }
 
@@ -154,8 +163,9 @@ async function uploadSupabaseFile<T>(path: string, file: UploadFile, retry = tru
       {
         httpMethod: 'POST',
         uploadType: FileSystem.FileSystemUploadType.MULTIPART,
-        fieldName: 'file',
+        fieldName,
         mimeType: file.mimeType,
+        parameters: options.parameters,
         headers: {
           apikey: supabasePublishableKey,
           ...(usedAccess ? { Authorization: `Bearer ${usedAccess}` } : {}),
@@ -164,9 +174,9 @@ async function uploadSupabaseFile<T>(path: string, file: UploadFile, retry = tru
     );
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
-    console.warn('MediFind native photo upload failed', { path, reason });
+    console.warn('MediFind native file upload failed', { path, reason });
     if (/permission|access denied|enoent|file not found|cannot read/i.test(reason)) {
-      throw new ApiError('The selected photo could not be read. Choose it again and retry.');
+      throw new ApiError('The selected file could not be read. Choose it again and retry.');
     }
     throw new ApiError(`Can't reach the Supabase upload service at ${supabaseBase}. Check your connection and try again.`);
   }
@@ -174,7 +184,7 @@ async function uploadSupabaseFile<T>(path: string, file: UploadFile, retry = tru
   if (version !== sessionVersion) throw new ApiError('The account changed. Please reopen this screen.');
   if (response.status === 401 && retry && supabaseRefreshToken) {
     if ((supabaseAccessToken !== usedAccess && !!supabaseAccessToken) || await renewSupabaseSession(version)) {
-      return uploadSupabaseFile<T>(path, file, false);
+      return uploadSupabaseFile<T>(path, file, options, false);
     }
   }
   if (response.status === 401 && version === sessionVersion) await clearSession(version);
@@ -214,7 +224,9 @@ async function renewSupabaseSession(version: number): Promise<boolean> {
         headers: { apikey: supabasePublishableKey, 'Content-Type': 'application/json' },
         body: JSON.stringify({ refresh_token: token }),
       });
-    } catch { return false; }
+    } catch {
+      throw new ApiError('Unable to reach the authentication service. Please reconnect and try again.');
+    }
     if (version !== sessionVersion) return false;
     if (!response.ok) {
       if (response.status === 400 || response.status === 401) {
@@ -255,7 +267,11 @@ async function restoreSession() {
   const stored = await readSupabaseRefresh();
   if (version !== sessionVersion || !stored) return null;
   supabaseRefreshToken = stored;
-  if (!await renewSupabaseSession(version)) return null;
+  try {
+    if (!await renewSupabaseSession(version)) return null;
+  } catch {
+    return null;
+  }
   return api.me();
 }
 export const api = {
@@ -272,7 +288,7 @@ export const api = {
   pharmacyApplication: (payload: Record<string, unknown>, update = false) => request<PharmacyApplication>('/api/pharmacy/me/', { method: update ? 'PATCH' : 'POST', body: JSON.stringify(payload) }),
   pharmacyDocument: (id: number) => request<Blob>(`/api/pharmacy/documents/${id}/`, {}, true, 'blob'),
   pharmacySubmitApplication: () => request<PharmacyApplication>('/api/pharmacy/application/submit/', { method: 'POST', body: '{}' }),
-  pharmacyUploadDocument: async (kind: string, file: UploadFile) => { const body = new FormData(); body.append('kind', kind); await appendUpload(body, 'file', file); return request<PharmacyApplication>('/api/pharmacy/documents/', { method: 'POST', body }); },
+  pharmacyUploadDocument: (kind: string, file: UploadFile) => uploadSupabaseFile<PharmacyApplication>('/api/pharmacy/documents/', file, { fieldName: 'file', parameters: { kind } }),
   pharmacySetOpen: (is_open: boolean) => request<PharmacyApplication>('/api/pharmacy/open/', { method: 'POST', body: JSON.stringify({ is_open }) }),
   pharmacySetAcceptsOrders: (accepts_orders: boolean) => request<PharmacyApplication>('/api/pharmacy/accept-orders/', { method: 'POST', body: JSON.stringify({ accepts_orders }) }),
   pharmacyMedicines: () => request<PharmacyMedicine[]>('/api/pharmacy/medicines/'),
@@ -281,7 +297,7 @@ export const api = {
   pharmacyStockSettings: () => request<StockSettings>('/api/pharmacy/stock/settings/'),
   pharmacySaveStockSettings: (payload: { method: StockSettings['method']; version: number; column_mapping?: Record<string, string> }) => request<StockSettings>('/api/pharmacy/stock/settings/', { method: 'PATCH', body: JSON.stringify(payload) }),
   pharmacyStockTemplate: () => request<{ filename: string; content: string; count: number }>('/api/pharmacy/stock/template/'),
-  pharmacyUploadStockCsv: async (file: UploadFile) => { const body = new FormData(); await appendUpload(body, 'file', file); return request<StockCsvUpload>('/api/pharmacy/stock/imports/', { method: 'POST', body }); },
+  pharmacyUploadStockCsv: (file: UploadFile) => uploadSupabaseFile<StockCsvUpload>('/api/pharmacy/stock/imports/', file, { fieldName: 'file' }),
   pharmacyPreviewStockCsv: (id: string, mapping: Record<string, string>) => request<StockCsvPreview>(`/api/pharmacy/stock/imports/${encodeURIComponent(id)}/preview/`, { method: 'POST', body: JSON.stringify({ mapping }) }),
   pharmacyConfirmStockCsv: (id: string, version: number) => request<{ imported: number; already_applied: boolean; settings: StockSettings }>(`/api/pharmacy/stock/imports/${encodeURIComponent(id)}/confirm/`, { method: 'POST', body: JSON.stringify({ version }) }),
   pharmacyPrescriptions: () => request<PharmacyPrescription[]>('/api/pharmacy/prescriptions/'),
@@ -307,6 +323,97 @@ export const api = {
   register: async (payload: { email: string; password: string; first_name: string; last_name: string; phone: string }) => {
     return await legacyAuth<ApiSession>({ ...payload, action: 'register' });
   },
+  registerWithEmailVerification: async (payload: { email: string; password: string; first_name: string; last_name: string; phone: string }): Promise<
+    { needsVerification: true; email: string } | { needsVerification: false; session: ApiSession }
+  > => {
+    if (!supabaseBase || !supabasePublishableKey) throw new ApiError('Supabase account service is not configured.');
+    const email = payload.email.trim().toLowerCase();
+    const full_name = `${payload.first_name.trim()} ${payload.last_name.trim()}`.trim();
+    const redirectTarget = Platform.OS === 'web' && typeof window !== 'undefined'
+      ? `${window.location.origin}/account/auth-callback`
+      : 'medifind://account/auth-callback';
+    let response: Response;
+    try {
+      response = await fetch(`${supabaseBase}/auth/v1/signup`, {
+        method: 'POST',
+        headers: { apikey: supabasePublishableKey, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email,
+          password: payload.password,
+          data: {
+            first_name: payload.first_name.trim(),
+            last_name: payload.last_name.trim(),
+            full_name,
+            phone: payload.phone.trim(),
+          },
+          gotrue_meta_security: {},
+          code_challenge: undefined,
+          redirect_to: redirectTarget,
+        }),
+      });
+    } catch {
+      throw new ApiError(`Can't reach the Supabase account service at ${supabaseBase}. Check your connection.`);
+    }
+    let body: Record<string, unknown> | null = null;
+    try { body = await response.json() as Record<string, unknown>; } catch { /* no JSON */ }
+    if (!response.ok) throw new ApiError(detailMessage(body), response.status);
+    const access = typeof body?.access_token === 'string' ? body.access_token : '';
+    const refresh = typeof body?.refresh_token === 'string' ? body.refresh_token : '';
+    if (access && refresh) {
+      await setSession({ access, refresh });
+      const customer = await api.me();
+      return { needsVerification: false, session: { customer, access, refresh } };
+    }
+    return { needsVerification: true, email };
+  },
+  verifySignupCode: async (email: string, code: string): Promise<ApiSession> => {
+    if (!supabaseBase || !supabasePublishableKey) throw new ApiError('Supabase account service is not configured.');
+    let response: Response;
+    try {
+      response = await fetch(`${supabaseBase}/auth/v1/verify`, {
+        method: 'POST',
+        headers: { apikey: supabasePublishableKey, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: 'signup', email: email.trim().toLowerCase(), token: code.trim() }),
+      });
+    } catch {
+      throw new ApiError(`Can't reach the Supabase account service at ${supabaseBase}. Check your connection.`);
+    }
+    let body: Record<string, unknown> | null = null;
+    try { body = await response.json() as Record<string, unknown>; } catch { /* no JSON */ }
+    if (!response.ok) throw new ApiError(detailMessage(body) || 'Invalid or expired verification code.', response.status);
+    const access = typeof body?.access_token === 'string' ? body.access_token : '';
+    const refresh = typeof body?.refresh_token === 'string' ? body.refresh_token : '';
+    if (!access || !refresh) throw new ApiError('Verification succeeded, but no session was returned. Try signing in.');
+    await setSession({ access, refresh });
+    const customer = await api.me();
+    return { customer, access, refresh };
+  },
+  resendSignupCode: async (email: string) => {
+    if (!supabaseBase || !supabasePublishableKey) throw new ApiError('Supabase account service is not configured.');
+    const response = await fetch(`${supabaseBase}/auth/v1/resend`, {
+      method: 'POST',
+      headers: { apikey: supabasePublishableKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type: 'signup', email: email.trim().toLowerCase() }),
+    });
+    if (!response.ok) {
+      let body: unknown = null;
+      try { body = await response.json(); } catch { /* no JSON */ }
+      throw new ApiError(detailMessage(body), response.status);
+    }
+    return { detail: 'A new verification code has been sent to your email.' };
+  },
+  googleAuthUrl: () => {
+    if (!supabaseBase) throw new ApiError('Supabase account service is not configured.');
+    const redirectTarget = Platform.OS === 'web' && typeof window !== 'undefined'
+      ? `${window.location.origin}/account/auth-callback`
+      : 'medifind://account/auth-callback';
+    return `${supabaseBase}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent(redirectTarget)}`;
+  },
+  completeOAuthSession: async (access: string, refresh: string): Promise<ApiSession> => {
+    await setSession({ access, refresh });
+    const customer = await api.me();
+    return { customer, access, refresh };
+  },
   login: async (payload: { email: string; password: string }) => {
     return await legacyAuth<ApiSession>({ ...payload, action: 'login' });
   },
@@ -319,18 +426,12 @@ export const api = {
   riderDeliveries: (bucket = 'all') => request<RiderDelivery[]>(`/api/rider/deliveries/${bucket === 'all' ? '' : `?bucket=${bucket}`}`),
   riderAction: async (id: string, payload: Record<string, string | boolean>, proof?: { uri: string; name: string; mimeType: string }) => {
     if (!proof) return request<RiderDelivery>(`/api/rider/deliveries/${encodeURIComponent(id)}/action/`, { method: 'POST', body: JSON.stringify(payload) });
-    const body = new FormData();
-    for (const [key, value] of Object.entries(payload)) body.append(key, String(value));
-    await appendUpload(body, 'proof', proof);
-    return request<RiderDelivery>(`/api/rider/deliveries/${encodeURIComponent(id)}/action/`, { method: 'POST', body });
+    const parameters = Object.fromEntries(Object.entries(payload).map(([key, value]) => [key, String(value)]));
+    return uploadSupabaseFile<RiderDelivery>(`/api/rider/deliveries/${encodeURIComponent(id)}/action/`, proof, { fieldName: 'proof', parameters });
   },
   riderReportIssue: async (id: string, payload: { reason: string; details: string }, photo?: { uri: string; name: string; mimeType: string }) => {
     if (!photo) return request<{ issue: { id: number; reason: string; details: string }; delivery: RiderDelivery }>(`/api/rider/deliveries/${encodeURIComponent(id)}/issues/`, { method: 'POST', body: JSON.stringify(payload) });
-    const body = new FormData();
-    body.append('reason', payload.reason);
-    body.append('details', payload.details);
-    await appendUpload(body, 'photo', photo);
-    return request<{ issue: { id: number; reason: string; details: string }; delivery: RiderDelivery }>(`/api/rider/deliveries/${encodeURIComponent(id)}/issues/`, { method: 'POST', body });
+    return uploadSupabaseFile<{ issue: { id: number; reason: string; details: string }; delivery: RiderDelivery }>(`/api/rider/deliveries/${encodeURIComponent(id)}/issues/`, photo, { fieldName: 'photo', parameters: { reason: payload.reason, details: payload.details } });
   },
   customerDeliveryCode: (orderRef: string) => requestSupabase<{ code: string; delivery_status: string }>(`/api/customer/orders/${encodeURIComponent(orderRef)}/delivery-code/`),
   me: () => requestSupabase<ApiCustomer>('/api/auth/me/'),
@@ -346,7 +447,8 @@ export const api = {
   restoreSession,
   requestPasswordReset: async (email: string) => {
     if (!supabaseBase || !supabasePublishableKey) throw new ApiError('Supabase account service is not configured.');
-    const redirect = encodeURIComponent('medifind://account/reset-password');
+    const redirectTarget = Platform.OS === 'web' && typeof window !== 'undefined' ? `${window.location.origin}/account/reset-password` : 'medifind://account/reset-password';
+    const redirect = encodeURIComponent(redirectTarget);
     const response = await fetch(`${supabaseBase}/auth/v1/recover?redirect_to=${redirect}`, { method: 'POST', headers: { apikey: supabasePublishableKey, 'Content-Type': 'application/json' }, body: JSON.stringify({ email }) });
     if (!response.ok) {
       let body: unknown = null;
@@ -355,16 +457,26 @@ export const api = {
     }
     return { detail: 'If an account uses this email, a password reset link has been sent.' };
   },
-  confirmPasswordReset: async (accessToken: string, tokenHash: string, newPassword: string) => {
+  confirmPasswordReset: async (accessToken: string, tokenHash: string, newPassword: string, emailCode?: { email: string; code: string }) => {
     if (!supabaseBase || !supabasePublishableKey) throw new ApiError('Supabase account service is not configured.');
     let verifiedAccess = accessToken;
+    if (!verifiedAccess && emailCode?.email && emailCode?.code) {
+      const verify = await fetch(`${supabaseBase}/auth/v1/verify`, {
+        method: 'POST',
+        headers: { apikey: supabasePublishableKey, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: 'recovery', email: emailCode.email.trim().toLowerCase(), token: emailCode.code.trim() }),
+      });
+      if (!verify.ok) throw new ApiError('This reset code is invalid or expired.', verify.status);
+      const session = await verify.json() as { access_token?: string };
+      verifiedAccess = session.access_token || '';
+    }
     if (!verifiedAccess && tokenHash) {
       const verify = await fetch(`${supabaseBase}/auth/v1/verify`, { method: 'POST', headers: { apikey: supabasePublishableKey, 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'recovery', token_hash: tokenHash }) });
       if (!verify.ok) throw new ApiError('This password reset link is invalid or expired.', verify.status);
       const session = await verify.json() as { access_token?: string };
       verifiedAccess = session.access_token || '';
     }
-    if (!verifiedAccess) throw new ApiError('This password reset link is incomplete or expired.');
+    if (!verifiedAccess) throw new ApiError('This password reset link or code is incomplete or expired.');
     const response = await fetch(`${supabaseBase}/auth/v1/user`, { method: 'PUT', headers: { apikey: supabasePublishableKey, Authorization: `Bearer ${verifiedAccess}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ password: newPassword }) });
     if (!response.ok) {
       let body: unknown = null;
@@ -377,10 +489,15 @@ export const api = {
   saveOrder: <T>(external_id: string, data: T) => requestSupabase<{ external_id: string; data: T }>('/api/customer/orders/', { method: 'POST', body: JSON.stringify({ external_id, data }) }),
   listPrescriptions: <T>() => requestSupabase<{ results?: T[] } | T[]>('/api/customer/prescriptions/'),
   savePrescription: async <T,>(external_id: string, data: T, file?: { uri: string; name: string; mimeType: string }) => {
+    if (file) {
+      return uploadSupabaseFile('/api/customer/prescriptions/', file, {
+        fieldName: 'file',
+        parameters: { external_id, data: JSON.stringify(data) },
+      });
+    }
     const body = new FormData();
     body.append('external_id', external_id);
     body.append('data', JSON.stringify(data));
-    if (file) await appendUpload(body, 'file', file);
     return requestSupabase('/api/customer/prescriptions/', { method: 'POST', body });
   },
 };

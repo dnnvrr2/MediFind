@@ -6,7 +6,7 @@ import { Icon, type IconName } from './icon';
 import { Text, TextLink, colors, s } from './ui';
 
 const defaultCenter = { lat: 8.48, lon: 124.65 };
-const tileTemplate = process.env.EXPO_PUBLIC_MAP_TILE_URL || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+const tileTemplate = process.env.EXPO_PUBLIC_MAP_TILE_URL || 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}';
 const panThreshold = 6;
 const mapHeight = 330;
 
@@ -83,8 +83,7 @@ export function BranchPinMap({ pin, onPin }: { pin: MapPoint | null; onPin: (pin
       style={{ height: mapHeight, overflow: 'hidden', borderRadius: 8, backgroundColor: colors.neutral, ...(Platform.OS === 'web' ? { touchAction: 'none' as const } : {}) }}>
       <View pointerEvents="none" style={{ flex: 1 }}>
         {tiles.map(tile => <Image key={`${retry}/${zoom}/${tile.x}/${tile.y}`}
-          source={{ uri: tileTemplate.replace('{z}', String(zoom)).replace('{x}', String(tile.x)).replace('{y}', String(tile.y)),
-            ...(Platform.OS !== 'web' ? { headers: { 'User-Agent': 'MediFind/0.1 Branch Map' } } : {}) }}
+          source={{ uri: tileTemplate.replace('{z}', String(zoom)).replace('{x}', String(tile.x)).replace('{y}', String(tile.y)) }}
           onLoad={() => setLoaded(true)} onError={() => setFailed(true)}
           fadeDuration={0} style={{ position: 'absolute', left: tile.left, top: tile.top, width: tileSize, height: tileSize }} />)}
         {pinPixel && <View style={{ position: 'absolute', left: pinPixel.x - origin.x - 15, top: pinPixel.y - origin.y - 30, backgroundColor: colors.white, borderRadius: 16 }}><Icon name="map-pin" size={30} color={colors.teal} /></View>}
@@ -97,6 +96,6 @@ export function BranchPinMap({ pin, onPin }: { pin: MapPoint | null; onPin: (pin
       <MapControl label="Pin map center" icon="map-pin" disabled={!loaded} onPress={() => onPin(pointAtPixel(centerPixel, zoom))} />
       {failed && !loaded && <MapControl label="Retry map" icon="refresh" onPress={() => { setFailed(false); setRetry(retry + 1); }} />}
     </View>
-    <TextLink title="© OpenStreetMap contributors" onPress={() => Linking.openURL('https://www.openstreetmap.org/copyright')} />
+    <TextLink title="Map tiles © Esri & OpenStreetMap contributors" onPress={() => Linking.openURL('https://www.openstreetmap.org/copyright')} />
   </View>;
 }

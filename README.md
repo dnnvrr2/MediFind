@@ -8,7 +8,8 @@ For a reviewable team contribution, follow the [GitHub collaboration workflow](d
 
 ### Run
 
-- In the primary Desktop checkout, double-click `Start MediFind Local.cmd` to start both servers. The backend uses port 8001 and the frontend uses port 8081; `frontend/.env` sets `EXPO_PUBLIC_API_PORT=8001` for direct Expo commands as well. Native development still detects the computer's LAN address automatically. Restart Expo after changing API configuration.
+- Make sure `frontend/.env` sets `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (the frontend calls Supabase Auth and Edge Functions in `supabase/functions/`).
+- Double-click `Start MediFind Local.cmd` to start the local Django server (port `8001`) and Expo (port `8081`).
 - Double-click `Start Customer Website.cmd` to open the browser version.
 - Double-click `Start Mobile App.cmd` to start Expo for testing on a phone. The phone and computer should use the same Wi-Fi network. Use an Expo Go version compatible with the installed Expo SDK, or a development build.
 - From `frontend/`: `npm run web` or `npm start`.
@@ -44,7 +45,7 @@ frontend/
     state/         # Session state for cart, checkout, orders, and prescriptions
   tests/           # Search, cart, checkout, order, and prescription checks
 backend/           # Django API, account/order data, rider authorization and dispatch
-database/          # Reserved for database planning/data
+supabase/          # Supabase migrations and Edge Functions (active frontend API)
 docs/
 sample_screens/    # Original design references
 ```
@@ -59,6 +60,13 @@ In `frontend/`:
 npm test
 npm run typecheck
 npm run build:web
+```
+
+In `backend/` (isolated in-memory test database):
+
+```
+python manage.py check
+python manage.py test --settings=config.settings_test
 ```
 
 See the backend API notes for current ordering and prescription behavior.

@@ -1,6 +1,6 @@
 {
   "expo": {
-    "version": "0.1.1",
+    "version": "0.1.10",
     "scheme": "medifind",
     "plugins": [
       "expo-router",
@@ -41,8 +41,7 @@
     },
     "android": {
       "package": "com.medifind.app",
-      "versionCode": 2,
-      "usesCleartextTraffic": true,
+      "versionCode": 10,
       "adaptiveIcon": {
         "foregroundImage": "./assets/brand/adaptive-icon.png",
         "backgroundColor": "#10796F"

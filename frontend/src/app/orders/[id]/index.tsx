@@ -3,7 +3,7 @@ import { View, useWindowDimensions } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useOrders } from '../../../state/orders';
 import { orderQuote, orderTime } from '../../../domain/orders';
-import { Page, Button, Card, Text, s } from '../../../components/ui';
+import { Page, Button, Card, SkeletonDetail, Text, s } from '../../../components/ui';
 import { OrderHeading, OrderItems, OrderRecipient, OrderDestination, MissingOrder } from '../../../components/order-record';
 import { OrderStatusPanel } from '../../../components/order-status';
 import { CheckoutSummary } from '../../../components/checkout-summary';
@@ -19,7 +19,7 @@ export default function OrderDetails() {
   const completed = order?.status === 'collected' || order?.status === 'delivered';
   useEffect(() => { let live = true; if (order?.status === 'out_for_delivery') api.customerDeliveryCode(id).then(result => { if (live) setDeliveryCode(result.code); }).catch(() => { if (live) setDeliveryCode(''); }); else setDeliveryCode(''); return () => { live = false; }; }, [id, order?.status]);
   const wide = useWindowDimensions().width >= 900;
-  if (!order) return <Page>{loading ? <Text style={s.muted}>Loading order...</Text> : <><MissingOrder />{!!syncIssue && <Text accessibilityRole="alert">{syncIssue}</Text>}</>}</Page>;
+  if (!order) return <Page>{loading ? <SkeletonDetail label="Loading order details" /> : <><MissingOrder />{!!syncIssue && <Text accessibilityRole="alert">{syncIssue}</Text>}</>}</Page>;
   return <Page><OrderHeading title="Order details" order={order} /><OrderStatusPanel order={order} />
     <View style={{ flexDirection: wide ? 'row' : 'column', alignItems: 'flex-start', gap: 24 }}>
       <View style={{ flex: wide ? 1 : undefined, width: wide ? undefined : '100%', gap: 24 }}>

@@ -7,7 +7,7 @@ import { useCheckout } from '../state/checkout';
 import { useOrders } from '../state/orders';
 import { addressText, quoteCheckout, validateCheckout, type Fulfillment } from '../domain/checkout';
 import { useCatalog, money } from '../data/catalog';
-import { Page, Back, Card, Button, TextLink, Badge, Text, colors, s } from '../components/ui';
+import { Page, Back, Card, Button, SkeletonDetail, TextLink, Badge, Text, colors, s } from '../components/ui';
 import { Icon, type IconName } from '../components/icon';
 import { CheckoutField } from '../components/checkout-field';
 import { AddressEditor } from '../components/address-editor';
@@ -53,7 +53,7 @@ export default function Checkout() {
   }
   function editDetails() { setReview(false); scrollRef.current?.scrollTo({ y: 0, animated: false }); }
   if (placedId) return <Page><Text style={s.title}>Order submitted</Text><Button title="View confirmation" onPress={() => router.replace({ pathname: '/orders/[id]/confirmation', params: { id: placedId } })} /></Page>;
-  if (catalogStatus !== 'ready') return <Page><Back title="Checkout" /><Text style={s.muted}>{catalogStatus === 'loading' ? 'Loading catalog...' : 'Catalog unavailable. Try again shortly.'}</Text></Page>;
+  if (catalogStatus !== 'ready') return <Page><Back title="Checkout" />{catalogStatus === 'loading' ? <SkeletonDetail label="Loading checkout" /> : <Text style={s.muted}>Catalog unavailable. Try again shortly.</Text>}</Page>;
   if (!quote.ok) return <Page><Back title="Checkout" /><Card><Text style={s.heading}>{!items.length ? 'Your cart is empty' : 'Check your cart'}</Text><Text accessibilityRole="alert" style={s.text}>{quote.issue}</Text><Button title={!items.length ? 'Browse medicines' : 'Return to cart'} onPress={() => router.replace(!items.length ? '/search' : '/cart')} /></Card></Page>;
   const methods: { value: Fulfillment; title: string; description: string; icon: IconName }[] = [
     { value: 'pickup', title: 'Pickup', description: 'Collect at the pharmacy', icon: 'pickup' },

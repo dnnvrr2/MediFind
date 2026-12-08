@@ -6,7 +6,7 @@ import { approvalFor } from '../domain/prescriptions';
 import { quoteCheckout } from '../domain/checkout';
 import { cartTotal, changeQuantity } from '../domain/cart';
 import { useCart } from '../state/cart';
-import { Page, Back, Card, Button, Quantity, TextLink, Text, Badge, colors, s } from '../components/ui';
+import { Page, Back, Card, Button, Quantity, SkeletonList, TextLink, Text, Badge, colors, s } from '../components/ui';
 import { EmptyCartIllustration, Icon } from '../components/icon';
 
 export default function Cart() {
@@ -16,7 +16,7 @@ export default function Cart() {
   const quote = quoteCheckout(items, 'pickup', approvals);
   const pharmacy = pharmacies.find(p => p.id === items[0]?.pharmacyId);
   const wide = useWindowDimensions().width >= 900;
-  if (catalogStatus !== 'ready') return <Page><Back title="Shopping cart" /><Text style={s.muted}>{catalogStatus === 'loading' ? 'Loading catalog...' : 'Catalog unavailable. Try again shortly.'}</Text></Page>;
+  if (catalogStatus !== 'ready') return <Page><Back title="Shopping cart" />{catalogStatus === 'loading' ? <SkeletonList rows={2} label="Loading shopping cart" /> : <Text style={s.muted}>Catalog unavailable. Try again shortly.</Text>}</Page>;
   return <Page><Back title="Shopping cart" />{storageIssue && <Text accessibilityRole="alert" style={{ color: colors.danger }}>{storageIssue}</Text>}{!items.length ? <View style={{ alignItems: 'center', gap: 16, paddingVertical: 16 }}>
     <EmptyCartIllustration /><Text style={s.heading}>Your cart is empty</Text><Text style={[s.muted, { textAlign: 'center', maxWidth: 360 }]}>Choose a medicine and pharmacy to get started.</Text><Button title="Browse medicines" icon="search" onPress={() => router.push('/search')} />
   </View> : <View style={{ flexDirection: wide ? 'row' : 'column', gap: 24, alignItems: 'flex-start' }}>

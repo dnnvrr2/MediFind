@@ -2,7 +2,7 @@ import { View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useProfile } from '../../state/profile';
 import { useCatalog, medicines } from '../../data/catalog';
-import { Page, Back, Badge, Button, DetailRow, Text, colors, s } from '../../components/ui';
+import { Page, Back, Badge, Button, DetailRow, SkeletonDetail, Text, colors, s } from '../../components/ui';
 import { Icon } from '../../components/icon';
 
 export default function MedicineDetails() {
@@ -10,7 +10,7 @@ export default function MedicineDetails() {
   const { profile } = useProfile();
   const { id } = useLocalSearchParams<{ id: string }>();
   const m = medicines.find(x => x.id === id);
-  if (catalogStatus !== 'ready') return <Page><Back title="Medicine details" /><Text style={s.muted}>{catalogStatus === 'loading' ? 'Loading catalog...' : 'Catalog unavailable. Try again shortly.'}</Text></Page>;
+  if (catalogStatus !== 'ready') return <Page><Back title="Medicine details" />{catalogStatus === 'loading' ? <SkeletonDetail label="Loading medicine details" /> : <Text style={s.muted}>Catalog unavailable. Try again shortly.</Text>}</Page>;
   if (!m) return <Page><Back title="Medicine not found" /><Text style={s.muted}>This medicine is currently unavailable in the catalog.</Text><Button title="Browse medicines" onPress={() => router.replace('/search')} /></Page>;
   function uploadPrescription() {
     const destination = '/prescriptions/upload';

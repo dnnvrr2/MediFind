@@ -5,11 +5,15 @@ export type CustomerProfile = { id?: number; fullName: string; firstName?: strin
 type ProfileFields = { firstName: string; lastName: string; phone: string };
 type RegistrationProfile = ProfileFields & Pick<CustomerProfile, 'email'>;
 type ProfileResult = { ok: true; isStaff: boolean; profile: CustomerProfile } | { ok: false; issue: string };
+type RegisterResult = ProfileResult | { ok: true; needsVerification: true; email: string };
 type ProfileContext = {
   profile: CustomerProfile | null;
   ready: boolean;
   refreshProfile: (replaceAccount?: boolean) => Promise<void>;
-  register: (profile: RegistrationProfile, password: string) => Promise<ProfileResult>;
+  register: (profile: RegistrationProfile, password: string) => Promise<RegisterResult>;
+  verifySignup: (email: string, code: string) => Promise<ProfileResult>;
+  resendSignup: (email: string) => Promise<{ ok: true } | { ok: false; issue: string }>;
+  completeOAuth: (access: string, refresh: string) => Promise<ProfileResult>;
   signIn: (email: string, password: string) => Promise<ProfileResult>;
   update: (profile: ProfileFields) => Promise<ProfileResult>;
   updatePhoto: (file: import('../api/client').UploadFile) => Promise<{ ok: true } | { ok: false; issue: string }>;
@@ -46,6 +50,13 @@ export function ProfileProvider({ children }: PropsWithChildren) {
   useEffect(() => onSessionCleared(() => setProfile(null)), []);
   useEffect(() => { let active = true; api.restoreSession().then(customer => { if (active && customer) setProfile(fromApi(customer)); }).catch(() => undefined).finally(() => { if (active) setReady(true); }); return () => { active = false; }; }, []);
   const refreshProfile = useCallback(async (replaceAccount = false) => { const customer = await api.me(); setProfile(previous => replaceAccount || previous?.email === customer.email ? fromApi(customer) : previous); }, []);
+  const completeOAuth = useCallback(async (access: string, refresh: string): Promise<ProfileResult> => {
+    try {
+      const session = await api.completeOAuthSession(access, refresh);
+      setProfile(fromApi(session.customer));
+      return { ok: true, isStaff: session.customer.is_staff === true, profile: fromApi(session.customer) };
+    } catch (error) { return { ok: false, issue: issueOf(error) }; }
+  }, []);
   async function accept(session: ApiSession) {
     await setSession(session);
     setProfile(fromApi(session.customer));
@@ -59,11 +70,24 @@ export function ProfileProvider({ children }: PropsWithChildren) {
       if (!validMobileNumber(value.phone)) return { ok: false, issue: 'Invalid number' };
       if (password.length < 8) return { ok: false, issue: 'Use at least 8 characters for your password.' };
       try {
-        const session = await api.register({ email: value.email.trim().toLowerCase(), password, first_name: value.firstName.trim(), last_name: value.lastName.trim(), phone: value.phone.trim() });
-        await accept(session);
+        const outcome = await api.registerWithEmailVerification({ email: value.email.trim().toLowerCase(), password, first_name: value.firstName.trim(), last_name: value.lastName.trim(), phone: value.phone.trim() });
+        if (outcome.needsVerification) return { ok: true, needsVerification: true, email: outcome.email };
+        setProfile(fromApi(outcome.session.customer));
+        return { ok: true, isStaff: outcome.session.customer.is_staff === true, profile: fromApi(outcome.session.customer) };
+      } catch (error) { return { ok: false, issue: issueOf(error) }; }
+    },
+    verifySignup: async (email, code) => {
+      try {
+        const session = await api.verifySignupCode(email, code);
+        setProfile(fromApi(session.customer));
         return { ok: true, isStaff: session.customer.is_staff === true, profile: fromApi(session.customer) };
       } catch (error) { return { ok: false, issue: issueOf(error) }; }
     },
+    resendSignup: async email => {
+      try { await api.resendSignupCode(email); return { ok: true }; }
+      catch (error) { return { ok: false, issue: issueOf(error) }; }
+    },
+    completeOAuth,
     signIn: async (email, password) => {
       if (!validEmail(email) || password.length < 8) return { ok: false, issue: 'Enter a valid email and a password with at least 8 characters.' };
       try { const session = await api.login({ email: email.trim().toLowerCase(), password }); await accept(session); return { ok: true, isStaff: session.customer.is_staff === true, profile: fromApi(session.customer) }; }

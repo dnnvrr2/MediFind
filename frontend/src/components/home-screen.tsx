@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { View, Pressable, ScrollView, useWindowDimensions } from 'react-native';
 import { router } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Search, TextLink, colors, Text, s, Button } from '../components/ui';
+import { Search, SkeletonList, TextLink, colors, Text, s, Button } from '../components/ui';
 import { Icon } from '../components/icon';
 import { MedicineRow } from '../components/medicine-row';
 import { LocationPicker } from './location-picker';
@@ -10,15 +10,6 @@ import { useLocation } from '../state/location';
 import { matchesArea } from '../domain/locations';
 import { useProfile } from '../state/profile';
 import { useCatalog, medicines, pharmacies, offers, money } from '../data/catalog';
-
-function CatalogSkeleton({ rows = 3 }: { rows?: number }) {
-  return <View accessibilityLabel="Loading listings" accessibilityRole="progressbar" style={s.list}>
-    {Array.from({ length: rows }, (_, i) => <View key={i} style={[{ flexDirection: 'row', gap: 12, padding: 16, alignItems: 'center' }, i < rows - 1 && s.divider]}>
-      <View style={{ width: 42, height: 42, borderRadius: 10, backgroundColor: '#E8EFEC' }} />
-      <View style={{ flex: 1, gap: 9 }}><View style={{ width: '62%', height: 14, borderRadius: 7, backgroundColor: '#E8EFEC' }} /><View style={{ width: '38%', height: 11, borderRadius: 6, backgroundColor: '#F0F4F2' }} /></View>
-    </View>)}
-  </View>;
-}
 
 export function HomeScreen({ guest = false }: { guest?: boolean }) {
   const { status: catalogStatus } = useCatalog();
@@ -79,7 +70,7 @@ export function HomeScreen({ guest = false }: { guest?: boolean }) {
         </View>
       </LinearGradient>
       <View style={{ gap: 12 }}>
-        <Pressable accessibilityRole="link" onPress={() => router.push(guest ? { pathname: '/account/sign-in', params: { returnTo: '/prescriptions/upload' } } : '/prescriptions/upload')} style={({ pressed }) => [s.card, { flexDirection: 'row', alignItems: 'center', gap: 16, backgroundColor: pressed ? colors.pale : colors.white }]}>
+        <Pressable accessibilityRole="link" onPress={() => router.push(guest ? { pathname: '/account/sign-in', params: { returnTo: '/prescriptions/upload' } } : '/prescriptions/upload')} style={({ pressed }) => [s.card, { flexDirection: 'row', alignItems: 'center', gap: 16, backgroundColor: pressed ? colors.pale : colors.white, transform: [{ scale: pressed ? 0.988 : 1 }] }]}>
           <View style={{ width: 48, height: 48, borderRadius: 12, backgroundColor: colors.pale, alignItems: 'center', justifyContent: 'center' }}><Icon name="prescription" size={25} color={colors.teal} /></View>
           <View style={{ flex: 1, gap: 6 }}><Text style={s.heading}>Have a prescription?</Text><Text style={s.muted}>{customer ? 'Upload for pharmacy review.' : 'Sign in to upload.'}</Text></View>
 
@@ -88,11 +79,11 @@ export function HomeScreen({ guest = false }: { guest?: boolean }) {
       <View style={{ flexDirection: wide ? 'row' : 'column', gap: wide ? 32 : 28, alignItems: 'flex-start' }}>
         <View style={{ flex: wide ? 1.6 : undefined, width: wide ? undefined : '100%', gap: 8 }}>
           <View style={s.between}><Text accessibilityRole="header" style={s.heading}>Browse medicines</Text><TextLink title="View all" onPress={() => search('')} /></View>
-          {loading ? <CatalogSkeleton /> : catalogStatus === 'unavailable' ? <View style={[s.list, { padding: 16 }]}><Text style={s.muted}>Catalog unavailable. Try again shortly.</Text></View> : <View style={s.list}>{!featuredMedicines.length && <Text style={[s.muted, { padding: 16 }]}>{medicines.length ? `No medicines available near ${area}.` : 'No medicines listed yet.'}</Text>}{featuredMedicines.map((m, i) => <MedicineRow key={m.id} medicine={m} last={i === featuredMedicines.length - 1} onPress={() => router.push({ pathname: '/medicine/[id]', params: { id: m.id } })} />)}</View>}
+          {loading ? <SkeletonList rows={3} /> : catalogStatus === 'unavailable' ? <View style={[s.list, { padding: 16 }]}><Text style={s.muted}>Catalog unavailable. Try again shortly.</Text></View> : <View style={s.list}>{!featuredMedicines.length && <Text style={[s.muted, { padding: 16 }]}>{medicines.length ? `No medicines available near ${area}.` : 'No medicines listed yet.'}</Text>}{featuredMedicines.map((m, i) => <MedicineRow key={m.id} medicine={m} last={i === featuredMedicines.length - 1} onPress={() => router.push({ pathname: '/medicine/[id]', params: { id: m.id } })} />)}</View>}
         </View>
         <View style={{ flex: wide ? 1 : undefined, width: wide ? undefined : '100%', gap: 8 }}>
           <View style={s.between}><Text accessibilityRole="header" style={s.heading}>Pharmacies</Text><TextLink title="View all" onPress={() => router.push({ pathname: '/pharmacies', params: { scope: 'all' } })} /></View>
-          {loading ? <CatalogSkeleton rows={2} /> : catalogStatus === 'unavailable' ? <View style={[s.list, { padding: 16 }]}><Text style={s.muted}>Catalog unavailable. Try again shortly.</Text></View> : <View style={s.list}>{!localPharmacies.length && <View style={{ padding: 20, gap: 8 }}><Text style={s.muted}>{pharmacies.length ? `No pharmacies listed near ${area}.` : 'No pharmacies listed in this area.'}</Text></View>}{localPharmacies.slice(0, 3).map((p, i) => <Pressable key={p.id} accessibilityRole="link" accessibilityLabel={`View ${p.name}`} onPress={() => router.push({ pathname: '/pharmacy/[id]', params: { id: p.id } })} style={({ pressed }) => [{ padding: 16, gap: 8, backgroundColor: pressed ? colors.neutral : colors.white }, i < Math.min(localPharmacies.length, 3) - 1 && s.divider]}>
+          {loading ? <SkeletonList rows={2} label="Loading pharmacies" /> : catalogStatus === 'unavailable' ? <View style={[s.list, { padding: 16 }]}><Text style={s.muted}>Catalog unavailable. Try again shortly.</Text></View> : <View style={s.list}>{!localPharmacies.length && <View style={{ padding: 20, gap: 8 }}><Text style={s.muted}>{pharmacies.length ? `No pharmacies listed near ${area}.` : 'No pharmacies listed in this area.'}</Text></View>}{localPharmacies.slice(0, 3).map((p, i) => <Pressable key={p.id} accessibilityRole="link" accessibilityLabel={`View ${p.name}`} onPress={() => router.push({ pathname: '/pharmacy/[id]', params: { id: p.id } })} style={({ pressed }) => [{ padding: 16, gap: 8, backgroundColor: pressed ? colors.neutral : colors.white, transform: [{ scale: pressed ? 0.992 : 1 }] }, i < Math.min(localPharmacies.length, 3) - 1 && s.divider]}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}><Icon name="pharmacy" size={20} color={colors.muted} /><Text style={{ fontSize: 16, lineHeight: 24, fontWeight: '600', flex: 1 }}>{p.name}</Text></View><Text style={s.muted}>{p.address}</Text>
           </Pressable>)}</View>}
         </View>

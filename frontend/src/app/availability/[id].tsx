@@ -4,7 +4,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useCatalog, medicines, pharmacies, offers, money } from '../../data/catalog';
 import { addItem } from '../../domain/cart';
 import { useCart } from '../../state/cart';
-import { Page, Back, Card, Badge, Button, Quantity, TextLink, Text, colors, s } from '../../components/ui';
+import { Page, Back, Card, Badge, Button, Quantity, SkeletonCards, TextLink, Text, colors, s } from '../../components/ui';
 import { useLocation } from '../../state/location';
 import { matchesArea } from '../../domain/locations';
 import { LocationPicker } from '../../components/location-picker';
@@ -43,7 +43,7 @@ export default function Availability() {
     if (result.kind === 'added') { setItems(result.items); setReplace(false); router.push('/cart'); }
     else { setMessage(result.kind === 'stock' ? 'The quantity exceeds available stock, including items already in your cart.' : 'This item cannot be added. Please check its availability.'); setReplace(false); }
   }
-  if (catalogStatus !== 'ready') return <Page><Back title="Choose a pharmacy" /><Text style={s.muted}>{catalogStatus === 'loading' ? 'Loading catalog...' : 'Catalog unavailable. Try again shortly.'}</Text></Page>;
+  if (catalogStatus !== 'ready') return <Page><Back title="Choose a pharmacy" />{catalogStatus === 'loading' ? <SkeletonCards count={3} label="Loading pharmacy availability" /> : <Text style={s.muted}>Catalog unavailable. Try again shortly.</Text>}</Page>;
   if (!m) return <Page><Back title="Medicine not found" /></Page>;
   return <Page><Back title="Choose a pharmacy" /><LocationPicker />
     <View style={{ gap: 6 }}><Text style={s.heading}>{m.name}</Text><Text style={s.text}>{m.strength} · {m.form}</Text><Text style={s.muted}>Prices per {m.unit}.</Text></View>

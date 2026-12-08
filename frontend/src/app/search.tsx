@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { AccessibilityInfo, LayoutAnimation, Platform, Pressable, TextInput, UIManager, View, useWindowDimensions } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCatalog, searchMedicines, pharmacies, offers, money } from '../data/catalog';
-import { Page, Back, Search, Button, FilterChips, Text, colors, s } from '../components/ui';
+import { Page, Back, Search, Button, FilterChips, SkeletonList, Text, colors, s } from '../components/ui';
 import { Icon } from '../components/icon';
 import { MedicineRow } from '../components/medicine-row';
 import { useLocation } from '../state/location';
@@ -13,10 +13,6 @@ import { usePrescriptions } from '../state/prescriptions';
 type SortMode = 'Relevant' | 'Price: low to high' | 'Price: high to low' | 'Distance';
 type Availability = 'All' | 'In stock';
 type ProductType = 'All' | 'Generic' | 'Brand';
-
-function SkeletonRows() {
-  return <View accessibilityLabel="Loading medicines" accessibilityRole="progressbar" style={s.list}>{[0, 1, 2, 3].map((i) => <View key={i} style={[{ flexDirection: 'row', gap: 12, padding: 16, alignItems: 'center' }, i < 3 && s.divider]}><View style={{ width: 42, height: 42, borderRadius: 10, backgroundColor: '#E8EFEC' }} /><View style={{ flex: 1, gap: 9 }}><View style={{ width: '58%', height: 14, borderRadius: 7, backgroundColor: '#E8EFEC' }} /><View style={{ width: '34%', height: 11, borderRadius: 6, backgroundColor: '#F0F4F2' }} /></View></View>)}</View>;
-}
 
 function distanceKm(a: { lat: number; lon: number }, b: { lat: number; lon: number }) {
   const rad = (n: number) => n * Math.PI / 180;
@@ -39,10 +35,15 @@ export default function SearchResults() {
   const [maxDistance, setMaxDistance] = useState('');
   const [filtersExpanded, setFiltersExpanded] = useState(false);
   const [reduceMotion, setReduceMotion] = useState(true);
+  const [hydrated, setHydrated] = useState(false);
   const { area, point } = useLocation();
   const { records } = usePrescriptions();
   const wide = useWindowDimensions().width >= 760;
   useEffect(() => setQuery(q), [q]);
+  useEffect(() => {
+    const id = requestAnimationFrame(() => setHydrated(true));
+    return () => cancelAnimationFrame(id);
+  }, []);
   useEffect(() => {
     let mounted = true;
     if (Platform.OS === 'android') UIManager.setLayoutAnimationEnabledExperimental?.(true);
@@ -62,6 +63,7 @@ export default function SearchResults() {
   };
 
   const rows = useMemo(() => {
+    if (!hydrated || catalogStatus !== 'ready') return [];
     const allowedPharmacies = pharmacies.filter(p => matchesArea(p.address, area));
     const allowedIds = new Set(allowedPharmacies.map(p => p.id));
     const low = minPrice.trim() ? Number(minPrice) : null;
@@ -86,7 +88,7 @@ export default function SearchResults() {
       if (sort === 'Distance' && point) return (a.nearest ?? Infinity) - (b.nearest ?? Infinity);
       return 0;
     });
-  }, [area, availability, filter, maxDistance, maxPrice, minPrice, point, productType, q, records, sort]);
+    }, [area, availability, catalogStatus, filter, hydrated, maxDistance, maxPrice, minPrice, point, productType, q, records, sort]);
 
   const numberInput = (label: string, value: string, change: (v: string) => void, placeholder: string, fullWidth = false) => <View style={{ width: fullWidth ? '100%' : undefined, flex: fullWidth ? undefined : 1, minWidth: 0, gap: 5 }}><Text numberOfLines={1} style={[s.caption, { flexShrink: 1 }]}>{label}</Text><TextInput accessibilityLabel={label} keyboardType="decimal-pad" value={value} onChangeText={v => change(v.replace(/[^\d.]/g, '').replace(/(\..*)\./g, '$1'))} placeholder={placeholder} placeholderTextColor={colors.muted} style={[s.input, { flex: 0, minWidth: 0, width: '100%', minHeight: 46, paddingVertical: 8, paddingHorizontal: 10, borderWidth: 1, borderColor: '#AEBFB7', borderRadius: 8, backgroundColor: colors.white }]} /></View>;
 
@@ -119,10 +121,10 @@ export default function SearchResults() {
         <View style={{ gap: 6 }}><Text style={s.caption}>SORT RESULTS</Text><FilterChips options={[{ value: 'Relevant', label: 'Recommended' }, { value: 'Price: low to high', label: 'Price low to high' }, { value: 'Price: high to low', label: 'Price high to low' }, { value: 'Distance', label: 'Distance' }]} selected={sort} onSelect={setSort} accessibilityLabel="Sort medicine results" /></View>
       </View>}
     </View>
-    {catalogStatus === 'ready' && <Text accessibilityLiveRegion="polite" style={s.muted}>{rows.length} {rows.length === 1 ? 'result' : 'results'}{q ? ` for “${q}”` : ` near ${area}`}</Text>}
-    {catalogStatus === 'loading' && <SkeletonRows />}
-    {catalogStatus === 'unavailable' && <View style={[s.card, { alignItems: 'center' }]}><Text style={s.muted}>Catalog unavailable. Try again shortly.</Text></View>}
-    {catalogStatus === 'ready' && !!rows.length && <View style={s.list}>{rows.map((row, i) => <MedicineRow key={row.medicine.id} medicine={row.medicine} last={i === rows.length - 1} price={row.minOffer === null ? undefined : money(row.minOffer)} stock={row.localOffers.length ? row.localOffers.reduce((sum, offer) => sum + offer.stock, 0) : undefined} availabilityLabel={row.needsPrescriptionCheck ? 'Submit prescription to check availability' : undefined} onPress={() => router.push({ pathname: '/medicine/[id]', params: { id: row.medicine.id } })} />)}</View>}
-    {catalogStatus === 'ready' && !rows.length && <View style={{ gap: 16, alignItems: 'center', paddingVertical: 32 }}><Icon name="search" size={36} color={colors.muted} /><Text style={s.heading}>No medicines found</Text><Text style={[s.muted, { textAlign: 'center' }]}>Try another search or adjust your filters.</Text><Button title="Clear filters" secondary onPress={() => { setProductType('All'); setAvailability('All'); setSort('Relevant'); setMinPrice(''); setMaxPrice(''); setMaxDistance(''); router.setParams({ q: '', filter: 'All' }); }} /></View>}
+    {hydrated && catalogStatus === 'ready' && <Text accessibilityLiveRegion="polite" style={s.muted}>{rows.length} {rows.length === 1 ? 'result' : 'results'}{q ? ` for “${q}”` : ` near ${area}`}</Text>}
+    {(!hydrated || catalogStatus === 'loading') && <SkeletonList rows={4} label="Loading medicines" />}
+    {hydrated && catalogStatus === 'unavailable' && <View style={[s.card, { alignItems: 'center' }]}><Text style={s.muted}>Catalog unavailable. Try again shortly.</Text></View>}
+    {hydrated && catalogStatus === 'ready' && !!rows.length && <View style={s.list}>{rows.map((row, i) => <MedicineRow key={row.medicine.id} medicine={row.medicine} last={i === rows.length - 1} price={row.minOffer === null ? undefined : money(row.minOffer)} stock={row.localOffers.length ? row.localOffers.reduce((sum, offer) => sum + offer.stock, 0) : undefined} availabilityLabel={row.needsPrescriptionCheck ? 'Submit prescription to check availability' : undefined} onPress={() => router.push({ pathname: '/medicine/[id]', params: { id: row.medicine.id } })} />)}</View>}
+    {hydrated && catalogStatus === 'ready' && !rows.length && <View style={{ gap: 16, alignItems: 'center', paddingVertical: 32 }}><Icon name="search" size={36} color={colors.muted} /><Text style={s.heading}>No medicines found</Text><Text style={[s.muted, { textAlign: 'center' }]}>Try another search or adjust your filters.</Text><Button title="Clear filters" secondary onPress={() => { setProductType('All'); setAvailability('All'); setSort('Relevant'); setMinPrice(''); setMaxPrice(''); setMaxDistance(''); router.setParams({ q: '', filter: 'All' }); }} /></View>}
   </Page>;
 }

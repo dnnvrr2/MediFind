@@ -9,7 +9,7 @@ import { useOrders } from '../../state/orders';
 import { addItem } from '../../domain/cart';
 import { prescriptionLabel, type Prescription, type PrescriptionFile } from '../../domain/prescriptions';
 import { useCatalog, medicines, pharmacies, offers, money } from '../../data/catalog';
-import { Page, Back, Card, Badge, Button, Quantity, TextLink, Text, colors, s } from '../../components/ui';
+import { Page, Back, Card, Badge, Button, Quantity, SkeletonDetail, TextLink, Text, colors, s } from '../../components/ui';
 import { FilePreview, PrescriptionPicker } from '../../components/prescription-file';
 
 function Draft({ record }: { record: Prescription }) {
@@ -87,7 +87,7 @@ export default function PrescriptionDetail() {
   const wide = useWindowDimensions().width >= 900;
   const [replacement, setReplacement] = useState<PrescriptionFile | null>(null);
   const [error, setError] = useState('');
-  if (!record) return <Page><Back title="Prescription details" />{loading ? <Text style={s.muted}>Loading saved prescription…</Text> : <><Text style={s.muted}>This prescription is not available in your account.</Text><Button title="Prescription history" onPress={() => router.replace('/prescriptions')} /></>}</Page>;
+  if (!record) return <Page><Back title="Prescription details" />{loading ? <SkeletonDetail label="Loading saved prescription" /> : <><Text style={s.muted}>This prescription is not available in your account.</Text><Button title="Prescription history" onPress={() => router.replace('/prescriptions')} /></>}</Page>;
   function replaceFile(file: PrescriptionFile) { const result = replace(id, file); if (!result.ok) setError(result.issue); setReplacement(null); }
   return <Page scrollRef={scrollRef}><Back title={record.status === 'draft' ? 'Review your prescription file' : 'Prescription details'} onBack={() => router.navigate('/prescriptions')} /><View style={s.between}><Text style={s.heading}>{record.id} · Version {record.revision}</Text><Badge text={prescriptionLabel(record)} warning={record.status === 'pending' || record.status === 'needs_clearer_photo'} neutral={record.status === 'draft' || record.status === 'rejected'} /></View>
     <View style={{ flexDirection: wide ? 'row' : 'column', gap: 24, alignItems: 'flex-start' }}><View style={{ width: wide ? 340 : '100%', gap: 16 }}><Card><FilePreview key={record.file.uri} file={record.file} />{record.file.uri.startsWith('remote:') && <PrivateDocument name={record.file.name} load={() => api.customerPrescriptionFile(record.file.uri.slice(7))} />}{record.status !== 'pending' && <PrescriptionPicker replacement onPick={file => record.approved.length ? setReplacement(file) : replaceFile(file)} />}</Card>{!!syncIssue && <><Text accessibilityRole="alert" style={{ color: colors.danger }}>{syncIssue}</Text><Button title="Retry sync" secondary onPress={() => void retrySync()} /></>}</View>

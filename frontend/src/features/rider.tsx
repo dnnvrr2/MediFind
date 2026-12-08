@@ -3,7 +3,7 @@ import { Alert, Linking, Platform, Pressable, Switch, TextInput, View } from 're
 import { router, useLocalSearchParams } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import { ApiError, api, type Rider, type RiderDelivery } from '../api/client';
-import { Back, Badge, Button, Card, DetailRow, FilterChips, Page, Text, colors, s } from '../components/ui';
+import { Back, Badge, Button, Card, DetailRow, FilterChips, Page, SkeletonCards, SkeletonDetail, Text, colors, s } from '../components/ui';
 import { ProfileLinks } from '../components/profile-links';
 import { CheckoutField } from '../components/checkout-field';
 import { DestinationMap } from '../components/destination-map';
@@ -40,14 +40,14 @@ export function RiderDeliveries({ history = false }: { history?: boolean }) {
   useEffect(() => { void load(); const timer = setInterval(() => void load(), 20000); return () => clearInterval(timer); }, [history]);
   const list = rows.filter(item => (history || active(item)) && (!history || historyFilter === 'all' || item.status === historyFilter) && `${item.order_reference} ${item.customer_name} ${addressText(item.delivery_address)}`.toLowerCase().includes(query.trim().toLowerCase()));
   const filters = [['all', 'All'], ['delivered', 'Delivered'], ['unsuccessful', 'Unsuccessful'], ['returned', 'Returned']];
-  return <Page><Back title={history ? 'Delivery history' : 'Deliveries'} /><TextInput accessibilityLabel="Search deliveries" value={query} onChangeText={setQuery} placeholder="Search reference, recipient, or address" style={[s.input, { backgroundColor: colors.white, borderWidth: 1, borderColor: colors.line, borderRadius: 8, paddingHorizontal: 12 }]} />{history && <FilterChips options={filters.map(([value, label]) => ({ value, label }))} selected={historyFilter} onSelect={setHistoryFilter} accessibilityLabel="Filter delivery history" />}{issue ? <Card><Text style={{ color: colors.danger }}>{issue}</Text><Button title="Retry" onPress={load} /></Card> : busy ? <Text style={s.muted}>Loading assignments…</Text> : list.length ? list.map(row => <DeliveryCard key={row.id} item={row} />) : <Card><Text style={s.heading}>{history ? 'No matching delivery history' : 'No matching active deliveries'}</Text><Text style={s.muted}>{history ? 'Completed and unsuccessful assignments will appear here.' : 'New offers from dispatch will appear here.'}</Text></Card>}</Page>;
+  return <Page><Back title={history ? 'Delivery history' : 'Deliveries'} /><TextInput accessibilityLabel="Search deliveries" value={query} onChangeText={setQuery} placeholder="Search reference, recipient, or address" style={[s.input, { backgroundColor: colors.white, borderWidth: 1, borderColor: colors.line, borderRadius: 8, paddingHorizontal: 12 }]} />{history && <FilterChips options={filters.map(([value, label]) => ({ value, label }))} selected={historyFilter} onSelect={setHistoryFilter} accessibilityLabel="Filter delivery history" />}{issue ? <Card><Text style={{ color: colors.danger }}>{issue}</Text><Button title="Retry" onPress={load} /></Card> : busy && !rows.length ? <SkeletonCards count={3} label="Loading assignments" /> : list.length ? list.map(row => <DeliveryCard key={row.id} item={row} />) : <Card><Text style={s.heading}>{history ? 'No matching delivery history' : 'No matching active deliveries'}</Text><Text style={s.muted}>{history ? 'Completed and unsuccessful assignments will appear here.' : 'New offers from dispatch will appear here.'}</Text></Card>}</Page>;
 }
 
 export function RiderDeliveryDetail() {
   const { id } = useLocalSearchParams<{ id: string }>(); const [item, setItem] = useState<RiderDelivery | null>(null); const [issue, setIssue] = useState(''); const [code, setCode] = useState(''); const [note, setNote] = useState(''); const [proof, setProof] = useState<ImagePicker.ImagePickerAsset | null>(null); const [busy, setBusy] = useState(false);
   async function load() { try { const found = (await api.riderDeliveries()).find(d => d.id === id) ?? null; setItem(found); if (!found) setIssue('This delivery is not available in your account.'); } catch (e) { setIssue(errorText(e)); } }
   useEffect(() => { void load(); const timer = setInterval(() => void load(), 20000); return () => clearInterval(timer); }, [id]);
-  if (!item) return <Page><Back title="Delivery details" />{!!issue ? <Card><Text style={{ color: colors.danger }}>{issue}</Text><Button title="Sign in" onPress={() => router.replace({ pathname: '/account/sign-in', params: { returnTo: '/rider' } })} /></Card> : <Text style={s.muted}>Loading delivery…</Text>}</Page>;
+  if (!item) return <Page><Back title="Delivery details" />{!!issue ? <Card><Text style={{ color: colors.danger }}>{issue}</Text><Button title="Sign in" onPress={() => router.replace({ pathname: '/account/sign-in', params: { returnTo: '/rider' } })} /></Card> : <SkeletonDetail label="Loading delivery" />}</Page>;
   const isCod = ['cod', 'cash_on_delivery'].includes(item.payment_method.toLowerCase()); const next = nextStatus[item.status]; const canConfirmDelivery = code.trim().length === 6 && !!proof;
   async function selectProof() {
     try {

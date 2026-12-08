@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Modal, Platform, Pressable, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Icon, type IconName } from '../components/icon';
-import { Back, Badge, Button, Card, DetailRow, FilterChips, Page, Text, TextLink, colors, s } from '../components/ui';
+import { Back, Badge, Button, Card, DetailRow, FilterChips, Page, SkeletonCards, Text, TextLink, colors, s } from '../components/ui';
 import { CheckoutField } from '../components/checkout-field';
 import { ProfileLinks } from '../components/profile-links';
 import { AreaMap } from '../components/area-map';
@@ -181,7 +181,7 @@ export function AdminWorkspace() {
         <TextLink title={loading ? 'Refreshing...' : 'Refresh'} icon="refresh" onPress={() => { if (!loading) refresh(); }} />
       </View>
       {!!notice && <Card><View style={a.row}><Icon name="alert" size={22} /><Text accessibilityRole="alert" style={[s.text, { flex: 1 }]}>{notice}</Text></View></Card>}
-      {loading && <View style={a.row}><ActivityIndicator accessibilityLabel="Loading administration records" color={colors.teal} /><Text style={s.muted}>Loading records...</Text></View>}
+      {loading && <SkeletonCards count={3} label="Loading administration records" />}
       {!!activeLoadError && <Card><Text accessibilityRole="alert" style={[s.text, { color: colors.danger }]}>{activeLoadError}</Text><Button title="Try again" secondary onPress={refresh} /></Card>}
       {busy && !confirmation && <Text accessibilityRole="alert" style={s.muted}>Saving or downloading...</Text>}
       {!loading && !recordsUnavailable && <>

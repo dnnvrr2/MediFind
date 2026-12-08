@@ -4,7 +4,7 @@ import { router } from 'expo-router';
 import { usePrescriptions } from '../../state/prescriptions';
 import { prescriptionLabel } from '../../domain/prescriptions';
 import { orderTime } from '../../domain/orders';
-import { Page, Text, Card, Button, Badge, colors, s } from '../../components/ui';
+import { Page, Text, Card, Button, Badge, SkeletonCards, colors, s } from '../../components/ui';
 import { Icon } from '../../components/icon';
 export default function Prescriptions() {
   const { records, loading, syncIssue, retrySync } = usePrescriptions();
@@ -17,7 +17,7 @@ export default function Prescriptions() {
     orderTime(record.createdAt),
   ].some(value => String(value).toLocaleLowerCase().includes(normalizedQuery)));
   return <Page><View style={s.between}><View style={{ gap: 6 }}><Text accessibilityRole="header" style={s.title}>Prescriptions</Text></View><Button title="Upload prescription" icon="upload" onPress={() => router.push('/prescriptions/upload')} /></View>
-    {loading && <Text style={s.muted}>Loading saved prescriptions…</Text>}{!!syncIssue && <View style={{ gap: 8 }}><Text accessibilityRole="alert" style={{ color: '#9A5A00' }}>{syncIssue}</Text><Button title="Retry sync" secondary onPress={() => void retrySync()} /></View>}
+    {loading && !records.length && <SkeletonCards count={2} label="Loading saved prescriptions" />}{!!syncIssue && <View style={{ gap: 8 }}><Text accessibilityRole="alert" style={{ color: '#9A5A00' }}>{syncIssue}</Text><Button title="Retry sync" secondary onPress={() => void retrySync()} /></View>}
     {!loading && records.length > 0 && <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: colors.white, borderWidth: 1, borderColor: colors.line, borderRadius: 8, paddingLeft: 14 }}>
       <Icon name="search" color={colors.muted} />
       <TextInput accessibilityLabel="Search prescriptions by ID, file name, status, or date" placeholder="Search prescriptions" placeholderTextColor={colors.muted} value={query} onChangeText={setQuery} returnKeyType="search" autoCorrect={false} style={[s.input, { minWidth: 0, paddingLeft: 10 }]} />
